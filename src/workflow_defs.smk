@@ -54,7 +54,7 @@ def rc_tags_label(tags):
     return '+'.join(tag for _, tag in _RC_INDEX_TAGS if tag in tags)
 
 
-def apply_orientation_to_map(map_df, decision):
+def apply_orientation_to_map(map_df, decision, sample_decision=None):
     """Return a copy of a renaming map carrying the *delivered* barcodes.
 
     `decision` is the {original Sample_Project: orientation} mapping written by
@@ -62,13 +62,26 @@ def apply_orientation_to_map(map_df, decision):
     workbook barcodes (pick_orientation only records suspects). The workbook
     values are preserved alongside so the report and the operator summary can
     show both.
+
+    `sample_decision` ({Sample_Project: {Sample_ID: orientation}}, from
+    orientation_samples_{config_id}.json) overrides the project value for the
+    projects it lists: there each sample carries its own orientation, and a
+    sample it does not list is 'original'. Without it (older runs) every sample
+    of a project follows the project value.
     """
+    sample_decision = sample_decision or {}
     out = map_df.copy()
     out['index_workbook'] = out['index']
     out['index2_workbook'] = out['index2']
-    out['orientation'] = out['Sample_Project'].astype(str).str.strip().map(
-        lambda p: str(decision.get(p, 'original'))
-    )
+
+    def _row_orientation(row):
+        project = str(row['Sample_Project']).strip()
+        per_sample = sample_decision.get(project)
+        if per_sample is not None:
+            return str(per_sample.get(str(row['Sample_ID']).strip(), 'original'))
+        return str(decision.get(project, 'original'))
+
+    out['orientation'] = out.apply(_row_orientation, axis=1) if len(out) else pd.Series(dtype=str)
 
     for orientation, columns in RC_ORIENTATION_COLUMNS.items():
         rows = out['orientation'] == orientation
@@ -82,6 +95,110 @@ def apply_orientation_to_map(map_df, decision):
             out.loc[rows & filled, column] = values[filled].map(revcomp)
 
     return out
+
+
+def read_demux_sample_counts(stats_csv):
+    """{(Sample_Project, SampleID): reads} from a DRAGEN Demultiplex_Stats.csv.
+
+    A missing or unreadable file gives {} (the caller treats absent samples as
+    0 reads). Undetermined rows carry no project and are skipped.
+    """
+    import csv as _csv
+    counts = {}
+    if not os.path.exists(stats_csv):
+        return counts
+    with open(stats_csv, newline='') as handle:
+        for row in _csv.DictReader(handle):
+            project = (row.get('SampleProject') or row.get('Sample_Project') or '').strip()
+            sample = (row.get('SampleID') or row.get('Sample_ID') or '').strip()
+            if not project or not sample:
+                continue
+            try:
+                reads = int(row.get('# Reads') or row.get('Reads') or 0)
+            except ValueError:
+                reads = 0
+            counts[(project, sample)] = counts.get((project, sample), 0) + reads
+    return counts
+
+
+def rc_pass_fix_types(suspects):
+    """{project: 'rc_i7'|'rc_i5'|'rc_both'}: the flip the RC pass applied per project.
+
+    Mirrors src/apply_rc_to_samplesheet.py, which flips EVERY sample of a suspect
+    project with the fix type carrying the most rc_hits. The label must describe
+    what the RC pass actually did to the index, not one record's own vote.
+    """
+    votes = {}
+    for rec in suspects:
+        fix = rec.get('fix_type', 'i7_rc')
+        project_votes = votes.setdefault(rec['project'], {})
+        project_votes[fix] = project_votes.get(fix, 0) + rec.get('rc_hits', 1)
+    return {
+        project: "rc_" + max(project_votes, key=project_votes.get).replace('_rc', '')
+        for project, project_votes in votes.items()
+    }
+
+
+def decide_sample_orientations(suspects, samples_by_project, orig_counts, rc_counts):
+    """Pick the demux pass per sample for each RC-suspect project.
+
+    The RC pass flips the indexes of a whole suspect project, but in a
+    combinatorial-index project often only one sample was submitted reversed:
+    there the RC pass recovers that sample and loses all the others. Comparing
+    totals per project kept 'original' and silently delivered the reversed
+    sample empty (xR131 L4 G2 A7: 0 forward vs 45.7M RC reads).
+
+    Each sample therefore goes to whichever pass gave it more reads; a tie
+    (including 0 vs 0) stays 'original'.
+
+    Returns (project_decision, sample_decision):
+      project_decision  {project: orientation} for every suspect project. 'rc_*'
+                        when at least one sample won RC, meaning the project dir is
+                        assembled in .output_rc; otherwise 'original'.
+      sample_decision   {project: {Sample_ID: orientation}} for the 'rc_*'
+                        projects, covering every sample of the project.
+    """
+    fix_types = rc_pass_fix_types(suspects)
+    project_decision = {}
+    sample_decision = {}
+    for project in sorted(fix_types):
+        per_sample = {}
+        for sample in samples_by_project.get(project, []):
+            orig = orig_counts.get((project, sample), 0)
+            rc_val = rc_counts.get((project, sample), 0)
+            per_sample[sample] = fix_types[project] if rc_val > orig else 'original'
+        if any(v != 'original' for v in per_sample.values()):
+            project_decision[project] = fix_types[project]
+            sample_decision[project] = per_sample
+        else:
+            project_decision[project] = 'original'
+    return project_decision, sample_decision
+
+
+def merge_demux_stats_rows(orig_rows, rc_rows, forward_samples):
+    """RC-pass Demultiplex_Stats rows with forward-winning samples taken from the original pass.
+
+    `forward_samples` is a set of (Sample_Project, SampleID). Row order follows
+    the RC pass; a forward sample missing from the original pass keeps its RC row.
+    """
+    def _key(row):
+        return ((row.get('SampleProject') or row.get('Sample_Project') or '').strip(),
+                (row.get('SampleID') or row.get('Sample_ID') or '').strip())
+
+    orig_by_key = {}
+    for row in orig_rows:
+        orig_by_key.setdefault(_key(row), []).append(row)
+    merged = []
+    seen = set()
+    for row in rc_rows:
+        key = _key(row)
+        if key in forward_samples and key in orig_by_key:
+            if key not in seen:
+                merged.extend(orig_by_key[key])
+                seen.add(key)
+            continue
+        merged.append(row)
+    return merged
 
 
 def effective_renaming_map_path(config_id, results_base="results"):

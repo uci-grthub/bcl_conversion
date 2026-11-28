@@ -4248,36 +4248,22 @@ checkpoint pick_orientation:
     input:
         done_orig = maybe_ancient(".output/{config_id}/.done"),
         done_rc = ".output_rc/{config_id}/.done",
-        candidates = "logs/{config_id}/rc_candidates_{config_id}.json"
+        candidates = "logs/{config_id}/rc_candidates_{config_id}.json",
+        # Read for the sample list and filename stems. ancient(): the map is
+        # rewritten at parse time and must not re-trigger a finished decision.
+        renaming_map = ancient("results/{config_id}/renaming_map_{config_id}.csv")
     output:
         decision = "logs/{config_id}/orientation_decision_{config_id}.json"
+    # Also writes logs/{config_id}/orientation_samples_{config_id}.json (per-sample
+    # orientation for 'rc_*' projects). Deliberately not a declared output: a new
+    # output would make every finished run re-execute this checkpoint, which moves
+    # and deletes staging dirs. generate_effective_renaming_map reads it when present.
     log:
         "logs/{config_id}/pick_orientation_{config_id}.log"
     wildcard_constraints:
         config_id = "[^/]+"
     run:
-        import json as json_mod, csv as csv_mod, os as os_mod
-
-        def read_project_counts(stats_csv):
-            counts = {}
-            if not os_mod.path.exists(stats_csv):
-                return counts
-            try:
-                with open(stats_csv) as f:
-                    reader = csv_mod.DictReader(f)
-                    for r in reader:
-                        proj = (r.get('SampleProject') or r.get('Sample_Project') or '').strip()
-                        reads_raw = r.get('# Reads') or r.get('Reads') or '0'
-                        try:
-                            reads = int(reads_raw)
-                        except ValueError:
-                            reads = 0
-                        if proj:
-                            counts[proj] = counts.get(proj, 0) + reads
-            except Exception as e:
-                with open(log[0], 'a') as lf:
-                    lf.write(f"Warning: could not parse {stats_csv}: {e}\n")
-            return counts
+        import json as json_mod, csv as csv_mod, os as os_mod, shutil as shutil_mod
 
         with open(input.candidates) as f:
             suspects = json_mod.load(f)
@@ -4293,32 +4279,97 @@ checkpoint pick_orientation:
             or wildcards.config_id in _effective_keep
         )
 
-        # Build fix_type lookup: project -> label (rc_i7 / rc_i5 / rc_both)
-        fix_type_map = {}
-        for rec in suspects:
-            ft = rec.get('fix_type', 'i7_rc')
-            # i7_rc -> rc_i7, i5_rc -> rc_i5, both_rc -> rc_both
-            fix_type_map[rec['project']] = "rc_" + ft.replace('_rc', '')
+        # Per-sample pick, see decide_sample_orientations(): a project-level total
+        # drops a single reversed sample in an otherwise forward project.
+        map_df = pd.read_csv(input.renaming_map, dtype=str, keep_default_na=False)
+        samples_by_project = {}
+        stem_by_sample = {}
+        for _, mrow in map_df.iterrows():
+            proj = str(mrow['Sample_Project']).strip()
+            sid = str(mrow['Sample_ID']).strip()
+            samples_by_project.setdefault(proj, []).append(sid)
+            # Barcode-free prefix of the staged FASTQ names (src/rename_fastqs.py).
+            stem_by_sample[(proj, sid)] = (
+                f"{str(mrow['Run']).strip()}-L{str(mrow['Lane']).strip()}-"
+                f"G{str(mrow['Group']).strip()}-{str(mrow['Position']).strip()}-"
+            )
 
-        decision = {}
+        orig_lane_dir = f".output/{wildcards.config_id}"
+        rc_lane_dir = f".output_rc/{wildcards.config_id}"
+        orig_stats = f"{orig_lane_dir}/Reports/Demultiplex_Stats.csv"
+        rc_stats = f"{rc_lane_dir}/Reports/Demultiplex_Stats.csv"
+        samples_path = f"logs/{wildcards.config_id}/orientation_samples_{wildcards.config_id}.json"
+
+        decision, sample_decision = {}, {}
         with open(log[0], 'w') as lf:
             if not suspects:
                 lf.write(f"No RC suspects for {wildcards.config_id}; all projects use original.\n")
             else:
-                orig_stats = f".output/{wildcards.config_id}/Reports/Demultiplex_Stats.csv"
-                rc_stats = f".output_rc/{wildcards.config_id}/Reports/Demultiplex_Stats.csv"
-                orig_counts = read_project_counts(orig_stats)
-                rc_counts = read_project_counts(rc_stats)
-                lf.write(f"Original counts: {orig_counts}\n")
-                lf.write(f"RC counts: {rc_counts}\n")
-                for rec in suspects:
-                    project = rec['project']
-                    orig = orig_counts.get(project, 0)
-                    rc_val = rc_counts.get(project, 0)
-                    winner = fix_type_map.get(project, "rc_i7") if rc_val > orig else "original"
-                    decision[project] = winner
-                    lf.write(f"{project}: original={orig}, rc={rc_val} -> {winner}\n")
+                orig_counts = read_demux_sample_counts(orig_stats)
+                rc_counts = read_demux_sample_counts(rc_stats)
+                decision, sample_decision = decide_sample_orientations(
+                    suspects, samples_by_project, orig_counts, rc_counts)
+                for project in sorted(decision):
+                    lf.write(f"{project} -> {decision[project]}\n")
+                    for sid in samples_by_project.get(project, []):
+                        o = orig_counts.get((project, sid), 0)
+                        r = rc_counts.get((project, sid), 0)
+                        pick = sample_decision.get(project, {}).get(sid, 'original')
+                        lf.write(f"    {sid}: original={o}, rc={r} -> {pick}\n")
 
+        # Mixed projects: the project dir is taken from .output_rc, so copy the
+        # forward-winning samples' FASTQs over from .output before .output's copy
+        # of the project is removed below, and give the lane Reports their
+        # original-pass rows. Files are matched on the barcode-free stem, so a
+        # sample can only ever replace its own files.
+        forward_samples = {
+            (project, sid)
+            for project, per_sample in sample_decision.items()
+            for sid, pick in per_sample.items() if pick == 'original'
+        }
+        if forward_samples:
+            with open(log[0], 'a') as lf:
+                for project, sid in sorted(forward_samples):
+                    stem = stem_by_sample.get((project, sid))
+                    src_proj = os_mod.path.join(orig_lane_dir, project)
+                    dst_proj = os_mod.path.join(rc_lane_dir, project)
+                    if not stem or not os_mod.path.isdir(src_proj):
+                        raise RuntimeError(
+                            f"Cannot take {project}/{sid} from the original pass: "
+                            f"{'no stem in renaming map' if not stem else src_proj + ' missing'}")
+                    src_files = [f for f in os_mod.listdir(src_proj) if f.startswith(stem)]
+                    if not src_files:
+                        raise RuntimeError(f"No {stem}* FASTQs for {project}/{sid} in {src_proj}")
+                    os_mod.makedirs(dst_proj, exist_ok=True)
+                    for f in os_mod.listdir(dst_proj):
+                        if f.startswith(stem):
+                            os_mod.remove(os_mod.path.join(dst_proj, f))
+                    for f in src_files:
+                        shutil_mod.move(os_mod.path.join(src_proj, f), os_mod.path.join(dst_proj, f))
+                    lf.write(f"Forward pass kept for {project}/{sid}: moved {len(src_files)} file(s) "
+                             f"{src_proj} -> {dst_proj}\n")
+
+                # Lane Reports come from .output_rc when RC won (bcl_project_done).
+                with open(orig_stats, newline='') as fh:
+                    orig_reader = csv_mod.DictReader(fh)
+                    fieldnames = orig_reader.fieldnames
+                    orig_rows = list(orig_reader)
+                with open(rc_stats, newline='') as fh:
+                    rc_rows = list(csv_mod.DictReader(fh))
+                backup = f"logs/{wildcards.config_id}/Demultiplex_Stats_rc_pass_{wildcards.config_id}.csv"
+                shutil_mod.copy2(rc_stats, backup)
+                merged = merge_demux_stats_rows(orig_rows, rc_rows, forward_samples)
+                tmp = rc_stats + ".tmp"
+                with open(tmp, 'w', newline='') as fh:
+                    writer = csv_mod.DictWriter(fh, fieldnames=fieldnames, lineterminator='\n')
+                    writer.writeheader()
+                    writer.writerows(merged)
+                os_mod.replace(tmp, rc_stats)
+                lf.write(f"Merged {len(forward_samples)} original-pass row(s) into {rc_stats} "
+                         f"(RC-pass copy: {backup})\n")
+
+        with open(samples_path, 'w') as f:
+            json_mod.dump(sample_decision, f, indent=2)
         with open(output.decision, 'w') as f:
             json_mod.dump(decision, f, indent=2)
 
@@ -4394,9 +4445,16 @@ checkpoint generate_effective_renaming_map:
 
         with open(input.decision) as f:
             decision = json_mod.load(f)
+        # Per-sample orientation from pick_orientation (absent for runs decided
+        # before it existed: then each project's samples share one orientation).
+        samples_path = f"logs/{wildcards.config_id}/orientation_samples_{wildcards.config_id}.json"
+        sample_decision = None
+        if os.path.exists(samples_path):
+            with open(samples_path) as f:
+                sample_decision = json_mod.load(f)
 
         map_df = pd.read_csv(input.map, dtype=str, keep_default_na=False)
-        effective = apply_orientation_to_map(map_df, decision)
+        effective = apply_orientation_to_map(map_df, decision, sample_decision)
         write_text_atomic(output.map, effective.to_csv(index=False))
 
         with open(log[0], 'w') as lf:

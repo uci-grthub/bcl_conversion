@@ -90,14 +90,15 @@ def load_snakefile_function(name, end_marker):
     return namespace[name]
 
 
-def load_rule_body(rule_name, end_marker):
+def load_rule_body(rule_name, end_marker, kind="rule"):
     """The `run:` body of a rule, dedented and ready to exec with stub globals.
 
     Lets a test drive the shipped rule code without standing up a workflow.
+    Pass kind="checkpoint" for a checkpoint.
     """
     with open(os.path.join(REPO, "Snakefile")) as handle:
         source = handle.read()
-    start = source.index(f"rule {rule_name}:")
+    start = source.index(f"{kind} {rule_name}:")
     rule_source = source[start:source.index(end_marker, start)]
     body_start = rule_source.index("    run:") + len("    run:\n")
     return textwrap.dedent(rule_source[body_start:])
