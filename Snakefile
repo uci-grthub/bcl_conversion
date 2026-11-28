@@ -3720,18 +3720,17 @@ rule bcl_project_done:
                 else:
                     shutil.copy2(src_item, dst_item)
 
-        # Self-heal: guarantee the demultiplex Reports landed regardless of which project
-        # ran the bulk copy or in what order. Idempotent; the critical stats file is written
-        # atomically (temp + os.replace) so concurrent self-healers never expose a torn file.
+        # Self-heal: guarantee the delivered Reports match the staging Reports regardless
+        # of which project ran the bulk copy or in what order. Refresh when the stats file
+        # is missing OR differs from staging: after a lane is reconverted and only a
+        # non-primary project is rerun, the primary's bulk copy never happens and the
+        # previous conversion's stats would otherwise stay in place. Idempotent; every
+        # file is replaced atomically so concurrent self-healers never expose a torn file.
         src_reports = os.path.join(staging, "Reports")
-        if not os.path.isfile(dest_stats) and os.path.isdir(src_reports):
-            _plog(f"Self-healing missing Reports for {config_id} from {src_reports}")
-            shutil.copytree(src_reports, dest_reports, dirs_exist_ok=True)
-            src_stats = os.path.join(src_reports, "Demultiplex_Stats.csv")
-            if os.path.isfile(src_stats):
-                _tmp = f"{dest_stats}.tmp.{os.getpid()}"
-                shutil.copy2(src_stats, _tmp)
-                os.replace(_tmp, dest_stats)
+        if lane_reports_need_refresh(src_reports, dest_reports):
+            reason = "missing" if not os.path.isfile(dest_stats) else "out of date"
+            n = refresh_dir_atomic(src_reports, dest_reports)
+            _plog(f"Self-healed {reason} Reports for {config_id} from {src_reports} ({n} file(s))")
 
         # Fail loudly instead of silently touching the .project_done sentinel: an empty
         # demux stats file would otherwise yield zero read counts for every sample on the

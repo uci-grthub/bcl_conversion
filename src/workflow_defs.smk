@@ -84,6 +84,47 @@ def apply_orientation_to_map(map_df, decision):
     return out
 
 
+def lane_reports_need_refresh(src_reports, dest_reports):
+    """True when the delivered lane Reports are missing or out of date.
+
+    The staging Reports/ (from .output or .output_rc) is the only source of the
+    delivered copy, so any difference in Demultiplex_Stats.csv means a later
+    conversion of the lane has not reached output/ yet. Checking presence alone
+    missed exactly that: rerunning one non-primary project after a lane
+    reconversion left the previous conversion's stats in place, and every read
+    count, the order report and the low-reads alert used them.
+    """
+    import filecmp
+    src_stats = os.path.join(src_reports, "Demultiplex_Stats.csv")
+    dest_stats = os.path.join(dest_reports, "Demultiplex_Stats.csv")
+    if not os.path.isfile(src_stats):
+        return False
+    if not os.path.isfile(dest_stats):
+        return True
+    return not filecmp.cmp(src_stats, dest_stats, shallow=False)
+
+
+def refresh_dir_atomic(src, dst):
+    """Copy every file under `src` into `dst`, each via temp file + os.replace.
+
+    Several bcl_project_done jobs of one lane may refresh the same Reports/ at
+    once; per-file atomic replacement means a reader never sees a torn file.
+    Files present only in `dst` are left alone. Returns the number copied.
+    """
+    import shutil
+    copied = 0
+    for root, _dirs, files in os.walk(src):
+        target_root = os.path.join(dst, os.path.relpath(root, src))
+        os.makedirs(target_root, exist_ok=True)
+        for name in files:
+            target = os.path.join(target_root, name)
+            tmp = f"{target}.tmp.{os.getpid()}"
+            shutil.copy2(os.path.join(root, name), tmp)
+            os.replace(tmp, target)
+            copied += 1
+    return copied
+
+
 def effective_renaming_map_path(config_id, results_base="results"):
     """Path to the map that names delivered files for `config_id`.
 
