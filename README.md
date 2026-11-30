@@ -17,6 +17,44 @@ This Snakemake pipeline handles the complete sequencing data processing workflow
 6. **Read Count Compilation** - Lane-level read counts formatted as CSV, aggregated per library
 7. **Email Notifications** - Automated email delivery of reports and read counts
 
+## Run Lifecycle
+
+How a run gets from an iLab request to the customer. Slides:
+[`docs/workflow_overview.pptx`](docs/workflow_overview.pptx), built from
+[`docs/workflow_overview_slides.js`](docs/workflow_overview_slides.js) (edit the script, then rebuild).
+
+```
+iLab request → metadata workbook → run setup → pixi run all → publish → backups → Nextcloud + email
+  customer      GRTHub staff        staff        └──────────── cron, automatic ────────────┘
+```
+
+1. **iLab → metadata workbook (manual).** Our iLab instance has no API access, so staff
+   build the `.xlsx` by hand from the request form: the Summary sheet (lane, group, project,
+   masking) and one barcode tab per project (sample names, i7/i5 as submitted, Lab ID and
+   order ID). See [Metadata Format](#metadata-format).
+2. **Run setup (manual).** Clone into a run-named dir, copy the workbook into `metadata/`, then
+   `pixi run init`, `pixi run validate`, `pixi run dry-run` ([SOP.md](SOP.md)). Add the
+   cron lines for `run_and_backup_when_ready.sh <usb_base>` ([CRON_INSTRUCTIONS.txt](CRON_INSTRUCTIONS.txt)).
+3. **Processing (cron).** Once `CopyComplete.txt` appears, cron runs `pixi run all`: DRAGEN
+   per lane, the [reverse-complement check](#reverse-complement-rc-orientation), renaming,
+   fastp, plots, md5sums, Nextcloud links, per-order reports, read counts and low-reads
+   alerts. One run converts at a time.
+4. **Publish (cron).** `pixi run publish` mirrors the run to the JBOD share Nextcloud serves,
+   then emails each order. See [Publishing a Finished Run](#publishing-a-finished-run).
+5. **Backups (cron).** HPC3 raw, HPC3 processed, and a USB copy of `output/`. See [Backups](#backups).
+6. **Delivery.** Each order's email links its report; the report holds per-sample reads, QC
+   plots, md5sums, the Nextcloud share link and download instructions (browser, wget, HPC).
+
+**HPC3 instead of the DRAGEN server:** [`uci-grthub/bcl_conversion_hpc3`](https://github.com/uci-grthub/bcl_conversion_hpc3)
+converts with bcl-convert in Singularity under Slurm and writes a `handoff/` manifest. The
+run dir is then copied to the DRAGEN server, where `run_delivery.sh` creates the Nextcloud
+links, reports and emails. Use it when DRAGEN is busy or down; it is slower and queue-bound.
+
+**Possible future: metadata from iLab.** With iLab API access and structured barcode fields
+on the request form, an export script could draft the workbook (names, barcodes, order IDs,
+contacts). Staff would still pack lanes and groups, set masking and review the draft before
+`pixi run validate`. Everything after that is unchanged.
+
 ## Installation
 
 ```bash
@@ -153,6 +191,24 @@ snakemake --cores 8 output/lane1
 - Creates project subdirectories
 - Renames FASTQ files using renaming map: `{Run}-L{Lane}-G{Group}-P{Position}-{Barcode}`
 
+#### Reverse-complement (RC) orientation
+
+Customers sometimes submit an index reversed. After the first DRAGEN pass, each lane is
+checked for it automatically:
+
+1. `detect_rc_candidates` compares the lane's Undetermined index reads with the expected
+   barcodes and lists suspect projects in `logs/laneN/rc_candidates_laneN.json`.
+2. `bcl_convert_rc` re-demultiplexes the lane with the suspect projects' indexes flipped
+   (`i7`, `i5` or both) into `.output_rc/laneN/`. No suspects means no second pass.
+3. `pick_orientation` compares `Demultiplex_Stats.csv` from both passes **per sample**. Each
+   sample keeps the pass that gave it more reads, so a single reversed sample in an otherwise
+   forward project is recovered rather than delivered empty. A mixed project is assembled in
+   `.output_rc`, with its forward samples' FASTQs and stats rows taken from the first pass.
+   - `logs/laneN/orientation_decision_laneN.json`: `{project: orientation}`
+   - `logs/laneN/orientation_samples_laneN.json`: `{project: {sample: orientation}}`
+4. `generate_effective_renaming_map` names delivered files with the barcode actually present
+   in the reads. The read-count CSV's `index_rc` column flags reverse-complemented samples.
+
 ### 3. Quality Analysis (FastP)
 ```bash
 snakemake --cores 4 results/fastp_lane1.done
@@ -226,6 +282,15 @@ outside publish, delete the receipts you want and run `pixi run send-emails`:
 rm Reports/order_*/.email_receipt && pixi run send-emails
 ```
 
+Each sent order leaves `Reports/order_<id>/.email_receipt`, which blocks any further send of
+that order. `publish` deletes **every** receipt first, so re-running it on a published run
+re-mails every customer. To resend (or first-send) one order only, run this in the mirror:
+
+```bash
+rm Reports/order_1126I-25/.email_receipt
+pixi run snakemake --forcerun send_order_email_1126I_25 -- Reports/order_1126I-25/email_sent.done
+```
+
 Extra arguments pass straight through to `sync_run`:
 
 ```bash
@@ -267,6 +332,29 @@ Notes:
   of `snakemake_config_project.yaml` so links point at the JBOD share, and excludes
   `.snakemake`, the top-level `Reports/`, and link logs from the transfer.
 - Instrument/run casing is resolved case-insensitively (`NovaSeqx` matches `NovaSeqX`).
+
+## Backups
+
+`run_and_backup_when_ready.sh [usb_base]` (the cron entry point) runs `run_when_ready.sh`
+(`pixi run all`, then `pixi run publish`). Only once both succeed does it run the backups, in order:
+
+| Step | Script | Destination |
+|---|---|---|
+| `raw_backup` | `scripts/backup_raw_run.sh` | BCL run dir → HPC3 `/dfs3b/ucightf_lab/NSRaw` |
+| `processed_backup` | `scripts/backup_processed_run.sh <run_id>` | run dir → HPC3 `/dfs3b/ucightf_lab/NSProcessed`, verified after copy |
+| `usb_sync` | `scripts/sync_usb.sh` | `output/` only, flattened, to `<usb_base>`; checked with `verify_mirror.py --flat` |
+
+- Each finished step writes `.post_<step>.done` and is skipped on later ticks. A failed step
+  is retried on the next tick.
+- The HPC3 scripts open their own `hpc3` connection with key auth; no manual login is needed.
+- None of the copies use `--delete`. After renaming or replacing delivered files, remove the
+  old ones at each destination first.
+- `scripts/delete_staged_run.sh` removes the staging run dir only after publish, both HPC3
+  backups and the USB sync are done and verified.
+- `scripts/backup_from_mirror.sh` continues the backups from the JBOD mirror when staging
+  must be freed early.
+
+See [CRON_INSTRUCTIONS.txt](CRON_INSTRUCTIONS.txt) for the cron lines and ordering (`WAIT_FOR=`).
 
 ## Common Commands
 
