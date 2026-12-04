@@ -3,7 +3,7 @@
 The RC pass flips every sample of a suspect project. In a combinatorial-index
 project where one sample was submitted reversed, that pass recovers the one
 sample and loses all the others, so a per-project total kept 'original' and
-delivered the reversed sample empty. Reported case: xR131 L4 G2 LeeG, sample
+delivered the reversed sample empty. Reported case: xR907 L4 G2 LowG, sample
 A7 submitted with i7 GTATCTC, present as GAGATAC: 0 reads forward, 45.7M RC.
 """
 import csv
@@ -20,8 +20,8 @@ rc_pass_fix_types = _helpers["rc_pass_fix_types"]
 merge_demux_stats_rows = _helpers["merge_demux_stats_rows"]
 apply_orientation_to_map = _helpers["apply_orientation_to_map"]
 
-PROJECT = "LeeG_DNAseq_D_algonquin"
-OTHER = "KvonE_EKSE_2plex"
+PROJECT = "LowG_DNAseq_D_alpha"
+OTHER = "KnoxE_ABCD_2plex"
 SAMPLES = {PROJECT: ["F8", "F10", "A7"], OTHER: ["K1"]}
 SUSPECTS = [{"project": PROJECT, "expected_pair": "GTATCTC+TCTACTCT",
              "fix_type": "i7_rc", "rc_hits": 45_000_000}]
@@ -39,7 +39,7 @@ STATS_FIELDS = ["Lane", "SampleID", "Sample_Project", "Index", "# Reads"]
 def map_df():
     return pd.DataFrame(
         [{"Sample_ID": s, "Sample_Name": s, "Sample_Project": p, "Lane": "4",
-          "index": i7, "index2": i5, "Run": "xR131", "Group": "2", "Position": pos}
+          "index": i7, "index2": i5, "Run": "xR907", "Group": "2", "Position": pos}
          for s, p, i7, i5, pos in MAP_ROWS])
 
 
@@ -146,7 +146,7 @@ def _stage(base, counts_by_sample, content_tag):
         proj = os.path.join(lane, p)
         os.makedirs(proj, exist_ok=True)
         for read in ("R1", "R2"):
-            name = f"xR131-L4-G2-{pos}-{i7}-{i5}-{read}.fastq.gz" if i5 else f"xR131-L4-G2-{pos}-{i7}-{read}.fastq.gz"
+            name = f"xR907-L4-G2-{pos}-{i7}-{i5}-{read}.fastq.gz" if i5 else f"xR907-L4-G2-{pos}-{i7}-{read}.fastq.gz"
             with open(os.path.join(proj, name), "w") as fh:
                 fh.write(f"{content_tag}:{s}")
     open(os.path.join(lane, ".done"), "w").close()

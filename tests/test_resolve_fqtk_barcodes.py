@@ -1,7 +1,7 @@
 """scripts/resolve_fqtk_barcodes.py --override.
 
-xR128 lane 5: the dominant Undetermined form starting GTAGAG was MartJ_BGS10's
-GTAGAGGA, so measuring LuptA Pool_9 hit the identical-to-sheet-index check. An
+xR906 lane 5: the dominant Undetermined form starting GTAGAG was MoreJ_BGS10's
+GTAGAGGA, so measuring LyleA Pool_9 hit the identical-to-sheet-index check. An
 override sets the barcode by hand and skips measuring it.
 """
 import gzip

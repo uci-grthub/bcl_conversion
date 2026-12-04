@@ -23,10 +23,10 @@ def _messages(issues):
 
 
 SUMMARY = pd.DataFrame([
-    {"Lane": 7, "Gr": 2, "Order ID": "1026I-26", "Lab ID": "LinE",
-     "Project Name": "LinE_RNAseq_PoolA_8plex", "Contact (E-mail)": "nguyenq@aurekabio.com"},
-    {"Lane": 7, "Gr": 9, "Order ID": "0926I-36", "Lab ID": "EmerJ",
-     "Project Name": "EmerJ_ISO1 single female", "Contact (E-mail)": "alyssenw@uci.edu"},
+    {"Lane": 7, "Gr": 2, "Order ID": "0199I-07", "Lab ID": "LunE",
+     "Project Name": "LunE_RNAseq_PoolA_8plex", "Contact (E-mail)": "user1@example.com"},
+    {"Lane": 7, "Gr": 9, "Order ID": "0199I-04", "Lab ID": "EwanJ",
+     "Project Name": "EwanJ_ISO1 single sample", "Contact (E-mail)": "customer@example.edu"},
 ])
 
 
@@ -39,28 +39,28 @@ def _barcode_list(rows):
 
 def test_project_typo_on_barcode_list_is_flagged():
     bl = _barcode_list([
-        (7, 2, "1026I-26", "LinE", "nguyenq@aurekabio.com", "LinE_RNAsq_PoolA_8plex"),
-        (7, 2, "1026I-26", "LinE", "nguyenq@aurekabio.com", "LinE_RNAsq_PoolA_8plex"),
+        (7, 2, "0199I-07", "LunE", "user1@example.com", "LunE_RNAsq_PoolA_8plex"),
+        (7, 2, "0199I-07", "LunE", "user1@example.com", "LunE_RNAsq_PoolA_8plex"),
     ])
     msgs = _messages(check_lane_group_consistency({"Summary": SUMMARY, "Barcode List": bl}))
-    assert msgs == ["Project name 'LinE_RNAsq_PoolA_8plex' does not match Summary "
-                    "'LinE_RNAseq_PoolA_8plex' for lane 7 group 2"]
+    assert msgs == ["Project name 'LunE_RNAsq_PoolA_8plex' does not match Summary "
+                    "'LunE_RNAseq_PoolA_8plex' for lane 7 group 2"]
 
 
 def test_project_name_in_labid_column_is_flagged():
     bl = _barcode_list([
-        (7, 9, "0926I-36", "EmerJ_ISO1 single female", "alyssenw@uci.edu",
-         "EmerJ_ISO1 single female"),
+        (7, 9, "0199I-04", "EwanJ_ISO1 single sample", "customer@example.edu",
+         "EwanJ_ISO1 single sample"),
     ])
     msgs = _messages(check_lane_group_consistency({"Summary": SUMMARY, "Barcode List": bl}))
-    assert msgs == ["Lab ID 'EmerJ_ISO1 single female' does not match Summary 'EmerJ' "
+    assert msgs == ["Lab ID 'EwanJ_ISO1 single sample' does not match Summary 'EwanJ' "
                     "for lane 7 group 9"]
 
 
 def test_spelling_differences_the_pipeline_normalizes_are_not_flagged():
     # Spaces vs underscores in a project name and e-mail case are the same value.
     bl = _barcode_list([
-        (7, 9, "0926I-36", "EmerJ", "AlysSenW@uci.edu", "EmerJ_ISO1_single_female"),
+        (7, 9, "0199I-04", "EwanJ", "CusTomer@example.edu", "EwanJ_ISO1_single_sample"),
     ])
     assert check_lane_group_consistency({"Summary": SUMMARY, "Barcode List": bl}) == []
 
@@ -75,19 +75,19 @@ def test_no_summary_means_nothing_to_compare():
 def test_renamed_samples_are_reported_once_per_project():
     df = pd.DataFrame({
         "Lane": [7] * 5,
-        "Project name": ["MurnJ_SL"] * 5,
+        "Project name": ["NashJ_SL"] * 5,
         "Sample Name": ["Input C1", "Input C2", "Input C3", "Input T4", "OK_name"],
     })
     msgs = _messages(check_name_safety("Barcode List", df, examples=2))
-    assert msgs == ["4 sample names in MurnJ_SL will be renamed for DRAGEN: "
+    assert msgs == ["4 sample names in NashJ_SL will be renamed for DRAGEN: "
                     "'Input C1' -> 'Input_C1', 'Input C2' -> 'Input_C2' (+2 more)"]
 
 
 def test_doubled_underscores_count_as_a_rename():
-    df = pd.DataFrame({"Lane": [6], "Project name": ["ChesN"],
+    df = pd.DataFrame({"Lane": [6], "Project name": ["ColeN"],
                        "Sample Name": ["INT_TACplusHFD__2L__LV"]})
     msgs = _messages(check_name_safety("Barcode List", df))
-    assert msgs == ["1 sample name in ChesN will be renamed for DRAGEN: "
+    assert msgs == ["1 sample name in ColeN will be renamed for DRAGEN: "
                     "'INT_TACplusHFD__2L__LV' -> 'INT_TACplusHFD_2L_LV'"]
 
 
@@ -104,10 +104,10 @@ def test_names_that_collapse_together_are_flagged():
 
 
 def test_project_name_with_spaces_is_flagged():
-    df = pd.DataFrame({"Lane": [7], "Project Name": ["EmerJ_ISO1 single female"]})
+    df = pd.DataFrame({"Lane": [7], "Project Name": ["EwanJ_ISO1 single sample"]})
     msgs = _messages(check_name_safety("Summary", df))
-    assert msgs == ["Project name 'EmerJ_ISO1 single female' will be delivered as "
-                    "'EmerJ_ISO1_single_female'"]
+    assert msgs == ["Project name 'EwanJ_ISO1 single sample' will be delivered as "
+                    "'EwanJ_ISO1_single_sample'"]
 
 
 # --- check_index_collisions --------------------------------------------------
@@ -119,14 +119,14 @@ def _bl(rows):
 
 def test_short_single_index_near_longer_dual_index_is_one_issue_per_project_pair():
     df = _bl([
-        (7, 7, "McClM_Chicken", "S1", "ATAGAGAG", "TAAGGCGA"),
-        (7, 7, "McClM_Chicken", "S2", "ATAGAGAG", "CGTACTAG"),
-        (7, 12, "ShiY_PASseq", "B2", "GTAGAG", None),
+        (7, 7, "McFaM_Avian", "S1", "ATAGAGAG", "TAAGGCGA"),
+        (7, 7, "McFaM_Avian", "S2", "ATAGAGAG", "CGTACTAG"),
+        (7, 12, "OkaY_PASseq", "B2", "GTAGAG", None),
     ])
     issues = check_index_collisions({"Barcode List": df})
     assert len(issues) == 1
     msg = issues[0]["message"]
-    assert msg.startswith("Lane 7: indexes in projects McClM_Chicken and ShiY_PASseq")
+    assert msg.startswith("Lane 7: indexes in projects McFaM_Avian and OkaY_PASseq")
     assert "i7 distance 1, no i5 to separate them (2 close pairs in all)" in msg
     assert issues[0]["lane"] == "7"
 
@@ -175,9 +175,9 @@ def _write_workbook(path):
     ws.append([])
     ws.append(["Lane", "Gr", "Order ID", "Lab ID", "Project Name", "Contact (E-mail)",
                "Sample sheet tab", "Masking"])
-    ws.append([1, 1, "1026I-05", "KencS", "KencS_10x3V4_X1", "k@ucr.edu",
+    ws.append([1, 1, "0199I-06", "KippS", "KippS_10x3V4_X1", "k@example.edu",
                "10x Dual Index", "R1:28, I1:10, I2:10, R2:90"])
-    ws.append([2, 1, "1026I-26", "LinE", "LinE_RNAseq_PoolA_8plex", "n@aurekabio.com",
+    ws.append([2, 1, "0199I-07", "LunE", "LunE_RNAseq_PoolA_8plex", "n@example.com",
                "Barcode List", "R1:151, I1:10, I2:10, R2:151"])
 
     ws = wb.create_sheet("10x Dual Index")
@@ -185,14 +185,14 @@ def _write_workbook(path):
     ws.append(["Lane", "Sample_ID", "Sample_Name", "index", "index2", "Sample_Project",
                None, "Lane", "Group", "Lab ID", "Email"])
     ws.append([1, "SI-TT-D5", "W8", "TGGTTCGGGT", "CTCCTGCCAC", None,
-               None, 1, 1, "KencS", "k@ucr.edu"])
+               None, 1, 1, "KippS", "k@example.edu"])
 
     ws = wb.create_sheet("Barcode List")
     ws.append([])
     ws.append(["Lane", "Group", "Order ID", "LabID", "Contact", "Project name",
                "Sample Name", "Index Name", "i7 Barcode Sequence", "i5 Barcode Sequence"])
-    ws.append([2, 1, "1026I-26", "LinE", "n@aurekabio.com", "LinE_RNAsq_PoolA_8plex",
-               "XIA002_TR_D0_4", "UDP0257", "GTAACAATCT", "GTATACAGAG"])
+    ws.append([2, 1, "0199I-07", "LunE", "n@example.com", "LunE_RNAsq_PoolA_8plex",
+               "SMP002_TR_D0_4", "UDP0257", "GTAACAATCT", "GTATACAGAG"])
     wb.save(path)
 
 
@@ -202,15 +202,15 @@ def test_report_flags_typo_and_not_10x_projects(tmp_path):
     validate_metadata_and_write_report("in.xlsx", out_xlsx="out.xlsx")
     msgs = pd.read_excel("out.xlsx", sheet_name="RECOMMENDED_CHANGES")["message"].tolist()
 
-    assert ("Project name 'LinE_RNAsq_PoolA_8plex' does not match Summary "
-            "'LinE_RNAseq_PoolA_8plex' for lane 2 group 1") in msgs
-    # KencS lives on the 10x tab its Summary row names, so Barcode List is not expected to list it.
-    assert not any("KencS" in m and "missing from Barcode List" in m for m in msgs)
+    assert ("Project name 'LunE_RNAsq_PoolA_8plex' does not match Summary "
+            "'LunE_RNAseq_PoolA_8plex' for lane 2 group 1") in msgs
+    # KippS lives on the 10x tab its Summary row names, so Barcode List is not expected to list it.
+    assert not any("KippS" in m and "missing from Barcode List" in m for m in msgs)
 
 
 def test_sample_name_fill_down_stops_at_project_boundary(tmp_path):
-    # xR128: MartT_Riboseq's only row had a blank Sample Name and inherited
-    # 'DY_Sample' from the ShiY project above it.
+    # xR906: MoreT_Riboseq's only row had a blank Sample Name and inherited
+    # 'DY_Sample' from the OkaY project above it.
     os.chdir(tmp_path)
     wb = openpyxl.Workbook()
     ws = wb.active
@@ -219,21 +219,21 @@ def test_sample_name_fill_down_stops_at_project_boundary(tmp_path):
     ws.append(["Lane", "Gr", "Order ID", "Lab ID", "Project Name", "Contact (E-mail)",
                "Sample sheet tab", "Masking"])
     for gr, oid, lab, proj, mask in [
-        (1, "1126I-07", "ShiY", "ShiY_DNAseq_2plex", "R1:151, I1:8, I2:0, R2:151"),
-        (2, "1126I-05", "MartT", "MartT_Riboseq_26D", "R1:151, I1:6, I2:8, R2:151"),
-        (3, "1126I-10", "ByunM", "ByunM_dTAG_2plex", "R1:151, I1:8, I2:8, R2:151"),
+        (1, "0199I-10", "OkaY", "OkaY_DNAseq_2plex", "R1:151, I1:8, I2:0, R2:151"),
+        (2, "0199I-09", "MoreT", "MoreT_Riboseq_26D", "R1:151, I1:6, I2:8, R2:151"),
+        (3, "0199I-11", "BrayM", "BrayM_dTAG_2plex", "R1:151, I1:8, I2:8, R2:151"),
     ]:
-        ws.append([6, gr, oid, lab, proj, "x@uci.edu", "Barcode List", mask])
+        ws.append([6, gr, oid, lab, proj, "x@example.edu", "Barcode List", mask])
     ws = wb.create_sheet("Barcode List")
     ws.append([])
     ws.append(["Lane", "Group", "Order ID", "LabID", "Contact", "Project name",
                "Sample Name", "Index Name", "i7 Barcode Sequence", "i5 Barcode Sequence"])
-    ws.append([6, 1, "1126I-07", "ShiY", "x@uci.edu", "ShiY_DNAseq_2plex",
+    ws.append([6, 1, "0199I-10", "OkaY", "x@example.edu", "OkaY_DNAseq_2plex",
                "DY_Ctrl", "P7179/P5099", "TTGAACCG", None])
     ws.append([None, None, None, None, None, None, "DY_Sample", None, "AATCCAGC", None])
-    ws.append([6, 2, "1126I-05", "MartT", "x@uci.edu", "MartT_Riboseq_26D",
+    ws.append([6, 2, "0199I-09", "MoreT", "x@example.edu", "MoreT_Riboseq_26D",
                None, None, "GCCAAT", "AGATCTCG"])
-    ws.append([6, 3, "1126I-10", "ByunM", "x@uci.edu", "ByunM_dTAG_2plex",
+    ws.append([6, 3, "0199I-11", "BrayM", "x@example.edu", "BrayM_dTAG_2plex",
                "dTAG", "A10", "CGTATCTC", "GTACCTTG"])
     ws.append([None, None, None, None, None, None, None, "B10", "TTACGTGC", "CAAGGTCT"])
     wb.save("in.xlsx")
@@ -248,5 +248,5 @@ def test_sample_name_fill_down_stops_at_project_boundary(tmp_path):
     assert martt["Index Name"].isna().all()                # Index Name does not leak either
 
     msgs = pd.read_excel("out.xlsx", sheet_name="RECOMMENDED_CHANGES")["message"].tolist()
-    assert any("blank in project 'MartT_Riboseq_26D'" in m for m in msgs)
-    assert not any("blank in project 'ByunM_dTAG_2plex'" in m for m in msgs)
+    assert any("blank in project 'MoreT_Riboseq_26D'" in m for m in msgs)
+    assert not any("blank in project 'BrayM_dTAG_2plex'" in m for m in msgs)

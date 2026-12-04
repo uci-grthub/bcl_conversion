@@ -1,8 +1,8 @@
 """bcl_project_done refreshes out-of-date lane Reports, not only missing ones.
 
 Only the alphabetically first project of a lane bulk-copies the lane-level
-Reports. Reported case (xR131 lane 4): after reconverting the lane, only the
-second project (LeeG) was rerun, so the bulk copy never happened, and the
+Reports. Reported case (xR907 lane 4): after reconverting the lane, only the
+second project (LowG) was rerun, so the bulk copy never happened, and the
 self-heal fired only when Demultiplex_Stats.csv was missing. The previous
 conversion's stats stayed in output/lane4/Reports, showing sample A7 with 0
 reads; the low-reads alert, read counts and the order report all used them.
@@ -15,12 +15,12 @@ _helpers = load_workflow_defs_helpers()
 lane_reports_need_refresh = _helpers["lane_reports_need_refresh"]
 refresh_dir_atomic = _helpers["refresh_dir_atomic"]
 
-PRIMARY = "KvonE_EKSE_2plex"
-SECOND = "LeeG_DNAseq_D_algonquin"
-NEW_PRIMARY = "KvonE_1126I-01_xR131_L4_G1"
-NEW_SECOND = "LeeG_1126I-25_xR131_L4_G2"
-OLD_STATS = "Lane,SampleID,Sample_Project,# Reads\n4,A7,LeeG_DNAseq_D_algonquin,0\n"
-NEW_STATS = "Lane,SampleID,Sample_Project,# Reads\n4,A7,LeeG_DNAseq_D_algonquin,45695479\n"
+PRIMARY = "KnoxE_ABCD_2plex"
+SECOND = "LowG_DNAseq_D_alpha"
+NEW_PRIMARY = "KnoxE_0199I-08_xR907_L4_G1"
+NEW_SECOND = "LowG_0199I-12_xR907_L4_G2"
+OLD_STATS = "Lane,SampleID,Sample_Project,# Reads\n4,A7,LowG_DNAseq_D_alpha,0\n"
+NEW_STATS = "Lane,SampleID,Sample_Project,# Reads\n4,A7,LowG_DNAseq_D_alpha,45695479\n"
 
 
 def _write(path, text):
@@ -78,7 +78,7 @@ def _run_project_done(tmp_path, new_project):
     os.chdir(tmp_path)
     # Reconverted lane in staging: new stats, and the rerun project's dir.
     _write(".output/lane4/Reports/Demultiplex_Stats.csv", NEW_STATS)
-    _write(f".output/lane4/{SECOND}/xR131-L4-G2-P011-GAGATAC-TCTACTCT-R1.fastq.gz", "reads")
+    _write(f".output/lane4/{SECOND}/xR907-L4-G2-P011-GAGATAC-TCTACTCT-R1.fastq.gz", "reads")
     open(".output/lane4/.done", "w").close()
     # Delivered tree from the previous conversion.
     _write("output/lane4/Reports/Demultiplex_Stats.csv", OLD_STATS)
@@ -109,7 +109,7 @@ def test_rerunning_only_a_non_primary_project_refreshes_stats(tmp_path):
         _run_project_done(tmp_path, NEW_SECOND)
 
         assert _read("output/lane4/Reports/Demultiplex_Stats.csv") == NEW_STATS
-        assert os.path.isfile(f"output/lane4/{NEW_SECOND}/xR131-L4-G2-P011-GAGATAC-TCTACTCT-R1.fastq.gz")
+        assert os.path.isfile(f"output/lane4/{NEW_SECOND}/xR907-L4-G2-P011-GAGATAC-TCTACTCT-R1.fastq.gz")
         log = _read(f"logs/lane4/bcl_project_done_lane4_{NEW_SECOND}.log")
         assert "out of date" in log
     finally:

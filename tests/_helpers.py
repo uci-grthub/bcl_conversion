@@ -19,11 +19,11 @@ if os.path.join(REPO, "src") not in sys.path:
 # The barcode-free prefix shared by every delivered artifact of one sample.
 FIXTURE_MAP = os.path.join(FIXTURES, "renaming_map_lane5.csv")
 FIXTURE_CONFIG_ID = "lane5"
-FIXTURE_RUN = "xR106"
+FIXTURE_RUN = "xR901"
 FIXTURE_DUAL_PROJECT = "AcmeC_WGS_8plex"
 FIXTURE_SINGLE_PROJECT = "SoloS_Amplicon_2plex"
-FIXTURE_DELIVERED_DIR = "AcmeL_0626I-49_xR106_L5_G1"
-FIXTURE_ORDER_ID = "0626I-49"
+FIXTURE_DELIVERED_DIR = "AcmeL_0199I-02_xR901_L5_G1"
+FIXTURE_ORDER_ID = "0199I-02"
 
 
 def revcomp(seq):

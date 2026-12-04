@@ -22,7 +22,7 @@ apply_orientation_to_map = _helpers["apply_orientation_to_map"]
 COMPILE_BODY = load_rule_body("compile_read_counts",
                               end_marker="rule send_read_counts_email:")
 
-LIBRARY = "xR106"
+LIBRARY = "xR901"
 CONFIG_ID = "lane5"
 DUAL_PROJECT = "AcmeC_WGS_8plex"      # Group 1 in the fixture
 SINGLE_PROJECT = "SoloS_Amplicon_2plex"  # Group 2 in the fixture

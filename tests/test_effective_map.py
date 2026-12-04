@@ -25,7 +25,7 @@ def load_fixture():
 
 
 def test_reported_case_is_reproduced():
-    """The i5 pair from the xR106 L5G1 report the fix was written for."""
+    """The i5 pair from the xR901 L5G1 report the fix was written for."""
     assert revcomp("AGGCGAAG") == "CTTCGCCT"
 
     effective = apply_orientation_to_map(load_fixture(), {FIXTURE_DUAL_PROJECT: "rc_i5"})
@@ -36,7 +36,7 @@ def test_reported_case_is_reproduced():
     assert p001["index2"] == "CTTCGCCT"
 
     delivered = f"{p001['Run']}-L{p001['Lane']}-G{p001['Group']}-{p001['Position']}-{p001['index']}-{p001['index2']}-R1.fastq.gz"
-    assert delivered == "xR106-L5-G1-P001-CGCTCATT-CTTCGCCT-R1.fastq.gz"
+    assert delivered == "xR901-L5-G1-P001-CGCTCATT-CTTCGCCT-R1.fastq.gz"
 
 
 def test_no_decision_is_a_faithful_passthrough():

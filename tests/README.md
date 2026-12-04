@@ -36,10 +36,10 @@ include and the summary logic lives inside a rule body; neither is importable.
 logic here, so a test cannot keep passing after the real code changes.
 
 **The fixture encodes the reported bug.** `fixtures/renaming_map_lane5.csv` uses
-the i5 pair from the xR106 L5G1 report this work came from — index 505,
+the i5 pair from the xR901 L5G1 report this work came from — index 505,
 submitted as `AGGCGAAG`, actually present as `CTTCGCCT`. `test_effective_map.py::test_reported_case_is_reproduced`
 asserts the delivered name is exactly
-`xR106-L5-G1-P001-CGCTCATT-CTTCGCCT-R1.fastq.gz`.
+`xR901-L5-G1-P001-CGCTCATT-CTTCGCCT-R1.fastq.gz`.
 
 The fixture also carries a single-index project (blank i5) so the
 "reverse-complementing an empty string must not invent a barcode" case stays
