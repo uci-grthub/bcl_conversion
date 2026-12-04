@@ -11,8 +11,8 @@ import pandas as pd
 import single_cell
 from naming import normalize_project_name
 
-RAW = "EomD WT,  V4/Sublibrary1to8 "
-KEY = "EomD_WT_V4_Sublibrary1to8"
+RAW = "EliD WT,  V4/Sublibrary1to8 "
+KEY = "EliD_WT_V4_Sublibrary1to8"
 
 
 def _write_summary(path, rows):

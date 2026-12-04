@@ -19,8 +19,6 @@ set -uo pipefail
 STAGING_ROOT="/staging/nextcloud/testing_illumina"
 SEND_EMAIL_PY="$STAGING_ROOT/.src/send_email.py"
 ENV_FILE="$STAGING_ROOT/.env"
-SENDER="kstachel@uci.edu"
-RECIPIENT="kstachel@uci.edu"
 
 # Secrets: the shared $ENV_FILE has no GMAIL_APP_PASSWORD; it lives in ~/.env,
 # the same per-user file scripts/load_dotenv.sh reads for the pipeline. Load both
@@ -28,6 +26,15 @@ RECIPIENT="kstachel@uci.edu"
 set -a
 for f in "$ENV_FILE" "$HOME/.env"; do [ -f "$f" ] && . "$f"; done
 set +a
+
+# Addresses come from .env, never this file: EMAIL_SENDER (the GMAIL_APP_PASSWORD
+# account, in ~/.env) sends; OPS_EMAIL receives, defaulting to EMAIL_SENDER.
+SENDER="${EMAIL_SENDER:-}"
+RECIPIENT="${OPS_EMAIL:-$SENDER}"
+if [ -z "$SENDER" ]; then
+  echo "$(date) ERROR: EMAIL_SENDER not set in $ENV_FILE or ~/.env" >&2
+  exit 1
+fi
 
 shopt -s nullglob
 for run_dir in "$STAGING_ROOT"/*/xR*/; do

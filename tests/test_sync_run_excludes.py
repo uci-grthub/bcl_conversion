@@ -14,7 +14,7 @@ demux reports never arrived at all, because the variants are carried solely by
 this pass, and every sample in a published variant's report read "N/A". For the
 run's own output/ the parallel pass copied the directories once with no
 excludes, so the damage was narrower and slower: a lane re-demuxed after its
-subdir had transferred kept the pre-demux stats, and only lane 3 of xR111 --
+subdir had transferred kept the pre-demux stats, and only lane 3 of xR902 --
 whose barcodes changed with the re-demux, so the stale rows stopped matching --
 showed N/A rather than confidently printing the old numbers.
 """

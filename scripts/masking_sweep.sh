@@ -20,7 +20,8 @@
 #
 # Env overrides:
 #     SWEEP_LANE=8 SWEEP_GROUP=1 SWEEP_CORES=8
-#     SWEEP_EMAIL=you@uci.edu   recipient/cc for variant runs (never the customer)
+#     SWEEP_EMAIL=you@uci.edu   recipient/cc for variant runs (never the customer);
+#                               defaults to OPS_EMAIL, then EMAIL_SENDER, from .env
 #     SWEEP_FORCE=1             rebuild a variant whose report already exists
 #     SWEEP_STOP_AFTER_SEED=1   build + seed, skip the full pipeline run
 
@@ -32,7 +33,8 @@ cd "$REPO"
 LANE="${SWEEP_LANE:-8}"
 GROUP="${SWEEP_GROUP:-1}"
 CORES="${SWEEP_CORES:-8}"
-SWEEP_EMAIL="${SWEEP_EMAIL:-kstachel@uci.edu}"
+SWEEP_EMAIL="${SWEEP_EMAIL:-${OPS_EMAIL:-${EMAIL_SENDER:-}}}"
+[ -n "$SWEEP_EMAIL" ] || { echo "ERROR: set SWEEP_EMAIL, OPS_EMAIL or EMAIL_SENDER (.env)" >&2; exit 1; }
 CONFIG_ID="lane${LANE}"
 
 if [ "$#" -gt 0 ]; then

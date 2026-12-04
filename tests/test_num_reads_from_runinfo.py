@@ -36,7 +36,7 @@ def _write(tmp_path, reads):
 
 
 def test_single_read_with_leading_index_reads(tmp_path):
-    """The iR027 layout: I8;I8;Y151 is one data read, not two."""
+    """The iR901 layout: I8;I8;Y151 is one data read, not two."""
     path = _write(tmp_path, [(8, "Y"), (8, "Y"), (151, "N")])
     assert _count()(path) == 1
 

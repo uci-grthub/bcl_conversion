@@ -1,9 +1,9 @@
 """Renaming maps and sample sheets are published atomically and read with retries.
 
 generate_lane_samplesheets runs at parse time in every Snakemake process, so these
-files are rewritten while sibling processes read them. xR123's publish lost lane 8
+files are rewritten while sibling processes read them. xR905's publish lost lane 8
 when a spawned job parsed an empty renaming_map_lane8.csv mid-rewrite and then had
-no rule for send_order_email_1026I_31.
+no rule for send_order_email_0199I_13.
 """
 import csv
 import os
@@ -115,20 +115,20 @@ def test_reader_gives_up_on_empty_file(tmp_path):
 
 def test_reader_waits_out_a_rewrite_window(tmp_path):
     tmp_path = Path(tmp_path)  # tests/run_tests.py passes a str
-    """The xR123 failure: the file is empty when first read, complete shortly after."""
+    """The xR905 failure: the file is empty when first read, complete shortly after."""
     path = tmp_path / "renaming_map_lane8.csv"
     path.write_text("")
 
     def finish_rewrite():
         time.sleep(0.15)
-        write_text_atomic(str(path), "Sample_Project,Lane\nPlikM_10xVisiumHD_2plex,8\n")
+        write_text_atomic(str(path), "Sample_Project,Lane\nPoleM_10xVisiumHD_2plex,8\n")
 
     writer = threading.Thread(target=finish_rewrite)
     writer.start()
     df = read_renaming_map(str(path), attempts=10, delay=0.05)
     writer.join()
     assert df is not None
-    assert list(df["Sample_Project"]) == ["PlikM_10xVisiumHD_2plex"]
+    assert list(df["Sample_Project"]) == ["PoleM_10xVisiumHD_2plex"]
 
 
 def test_reader_waits_for_a_deleted_output(tmp_path):

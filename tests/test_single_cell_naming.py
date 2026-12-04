@@ -1,6 +1,6 @@
 """Projects on a bcl2fastq sheet tab get Illumina default naming, like single cell.
 
-xR123's SequA order sits on a "SequA_bcl2fastq" tab: a bulk mRNA-seq library whose
+xR905's SequA order sits on a "SequA_bcl2fastq" tab: a bulk mRNA-seq library whose
 customer expects bcl2fastq file names. Naming follows the single-cell rule, but
 index-read retention (naming=False) stays single-cell only.
 """
@@ -22,8 +22,8 @@ def _workbook(tmp_path):
     path = os.path.join(tmp_path, "run.xlsx")
     _write_summary(path, [
         (2, 1, "SequA_mRNAseq_Lane1", "SequA_bcl2fastq"),
-        (7, 2, "PalcK_DNAseq_2plex", "Barcode List"),
-        (8, 1, "LawsD_5V2_GEX", "10x5V2"),
+        (7, 2, "PikeK_DNAseq_2plex", "Barcode List"),
+        (8, 1, "LarkD_5V2_GEX", "10x5V2"),
     ])
     return path
 
@@ -50,15 +50,15 @@ def test_bcl2fastq_project_gets_illumina_naming_only(tmp_path):
 
 def test_bcl2fastq_lane_group_resolves_renamed_folder(tmp_path):
     path = _workbook(tmp_path)
-    renamed = "SequA_0426I-40_xR123_L2_G1"
+    renamed = "SequA_0199I-01_xR905_L2_G1"
     assert single_cell.is_single_cell_project(renamed, metadata_file=path)
     assert not single_cell.is_single_cell_project(renamed, metadata_file=path, naming=False)
 
 
 def test_other_tabs_unchanged(tmp_path):
     path = _workbook(tmp_path)
-    assert not single_cell.is_single_cell_project("PalcK_DNAseq_2plex", lane=7, group=2,
+    assert not single_cell.is_single_cell_project("PikeK_DNAseq_2plex", lane=7, group=2,
                                                   metadata_file=path)
     for naming in (True, False):
-        assert single_cell.is_single_cell_project("LawsD_5V2_GEX", lane=8, group=1,
+        assert single_cell.is_single_cell_project("LarkD_5V2_GEX", lane=8, group=1,
                                                   metadata_file=path, naming=naming)

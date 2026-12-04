@@ -132,8 +132,10 @@ NEXTCLOUD_DIR_NAME = config.get("nextcloud_dir_name", "DragenExt3")
 NEXTCLOUD_DIR_PATH = config.get("nextcloud_dir_path", "nextcloud3")
 
 # Email addresses: prefer the per-run config value, but fall back to the
-# environment (loaded from the operator's ~/.env) when the config leaves the
-# field blank, then to a hard default. An empty config string counts as unset.
+# environment (EMAIL_SENDER / EMAIL_RECIPIENT / EMAIL_CC, loaded from ../.env and
+# ~/.env) when the config leaves the field blank. No address is hardcoded here: an
+# unset sender makes send_email.py fail with a clear error. An empty config string
+# counts as unset.
 def _email_addr(config_key, env_key, default):
     val = str(config.get(config_key, "") or "").strip()
     if val:
@@ -143,9 +145,9 @@ def _email_addr(config_key, env_key, default):
         return val
     return default
 
-EMAIL_SENDER = _email_addr("email_sender", "EMAIL_SENDER", "kstachel@uci.edu")
+EMAIL_SENDER = _email_addr("email_sender", "EMAIL_SENDER", "")
 EMAIL_RECIPIENT = _email_addr("email_recipient", "EMAIL_RECIPIENT", EMAIL_SENDER)
-EMAIL_CC = _email_addr("email_cc", "EMAIL_CC", "kstachel@uci.edu")
+EMAIL_CC = _email_addr("email_cc", "EMAIL_CC", "")
 LOW_READS_THRESHOLD = config.get("low_reads_threshold", 1000)
 
 # Rule: rsync project to external drive specified in config.yaml
