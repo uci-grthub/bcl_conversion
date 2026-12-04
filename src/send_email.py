@@ -19,7 +19,11 @@ receiver_email = sys.argv[2]
 subject = sys.argv[3]
 content_arg = sys.argv[4] if len(sys.argv) > 4 else ""
 attachment_paths = sys.argv[5] if len(sys.argv) > 5 else None
-cc_email = sys.argv[6] if len(sys.argv) > 6 else "kstachel@uci.edu"
+# No cc argument: fall back to EMAIL_CC from the environment (.env), else no cc.
+cc_email = sys.argv[6] if len(sys.argv) > 6 else os.environ.get("EMAIL_CC", "")
+if not sender_email.strip() or not receiver_email.strip():
+    raise SystemExit("Error: sender and receiver are required; set EMAIL_SENDER "
+                     "(and email_recipient / EMAIL_RECIPIENT) in the config or .env")
 
 
 def _addr_list(value):

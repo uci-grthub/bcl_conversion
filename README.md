@@ -537,7 +537,7 @@ pixi run masking-sweep-report     # compare variants against the baseline
   `.done` files touched last, so neither `bcl_convert` nor `bcl_convert_rc`
   re-runs; the script aborts rather than letting DRAGEN start.
 - Variant runs are addressed to the operator (`SWEEP_EMAIL`, default
-  `kstachel@uci.edu`), never the customer. Restore `email_recipient` in that
+  `OPS_EMAIL`, then `EMAIL_SENDER`, from `.env`), never the customer. Restore `email_recipient` in that
   variant's `snakemake_config_project.yaml` before publishing one.
 - Env knobs: `SWEEP_LANE`, `SWEEP_GROUP`, `SWEEP_CORES`, `SWEEP_EMAIL`,
   `SWEEP_FORCE`, `SWEEP_STOP_AFTER_SEED`.

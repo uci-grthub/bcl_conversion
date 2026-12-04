@@ -26,8 +26,6 @@ set -uo pipefail
 STAGING_ROOT="/staging/nextcloud/testing_illumina"
 SEND_EMAIL_PY="$STAGING_ROOT/.src/send_email.py"
 ENV_FILE="$STAGING_ROOT/.env"
-SENDER="kstachel@uci.edu"
-RECIPIENT="kstachel@uci.edu"
 
 mirror="${1:?usage: backup_from_mirror.sh <mirror_dir> <usb_base>}"
 usb_base="${2:?usage: backup_from_mirror.sh <mirror_dir> <usb_base>}"
@@ -82,6 +80,15 @@ raw_size="n/a"
 set -a
 for f in "$ENV_FILE" "$HOME/.env"; do [ -f "$f" ] && . "$f"; done
 set +a
+
+# Addresses come from .env, never this file: EMAIL_SENDER (the GMAIL_APP_PASSWORD
+# account, in ~/.env) sends; OPS_EMAIL receives, defaulting to EMAIL_SENDER.
+SENDER="${EMAIL_SENDER:-}"
+RECIPIENT="${OPS_EMAIL:-$SENDER}"
+if [ -z "$SENDER" ]; then
+  echo "$(date) ERROR: EMAIL_SENDER not set in $ENV_FILE or ~/.env" >&2
+  exit 1
+fi
 body="$(mktemp /tmp/backup_from_mirror_XXXXXX.html)"
 cat > "$body" <<HTML
 <html><body style="font-family:Arial,sans-serif;font-size:14px">

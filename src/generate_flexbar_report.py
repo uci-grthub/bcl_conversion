@@ -21,6 +21,14 @@ import sys
 import yaml
 
 
+def _facility_email():
+    """Facility contact shown in report footers; set FACILITY_EMAIL in .env."""
+    addr = os.environ.get("FACILITY_EMAIL", "").strip()
+    if not addr:
+        raise SystemExit("Error: FACILITY_EMAIL is not set (add it to the platform .env)")
+    return addr
+
+
 # ---------------------------------------------------------------------------
 # Parsing helpers
 # ---------------------------------------------------------------------------
@@ -388,7 +396,7 @@ def generate_report(flexbar_dir, report_dir, links_yaml_path, order_id, library_
 <!-- Footer -->
 <div style="margin:40px 0 0 0;padding:18px 0 0 0;border-top:1px solid rgba(0,50,98,0.08);color:#66788a;font-size:13px;">
 <p style="margin:0 0 6px 0;"><strong>Questions?</strong> Contact the UCI Genomics Research and Technology Hub</p>
-<p style="margin:0;">Email: <a href="mailto:mloakes@uci.edu" style="color:#1f6feb;text-decoration:none;">mloakes@uci.edu</a> | Phone: (949) 824-5327 | Fax: (949) 824-2688</p>
+<p style="margin:0;">Email: <a href="mailto:__FACILITY_EMAIL__" style="color:#1f6feb;text-decoration:none;">__FACILITY_EMAIL__</a> | Phone: (949) 824-5327 | Fax: (949) 824-2688</p>
 <p style="margin:6px 0 0 0;"><a href="https://genomics.uci.edu/" style="color:#1f6feb;text-decoration:none;">Visit genomics.uci.edu</a></p>
 </div>
 
@@ -397,6 +405,7 @@ def generate_report(flexbar_dir, report_dir, links_yaml_path, order_id, library_
 </body>
 </html>
 """
+    html = html.replace("__FACILITY_EMAIL__", _facility_email())
     with open(os.path.join(report_dir, 'index.html'), 'w') as fh:
         fh.write(html)
     print(f"Report written: {os.path.join(report_dir, 'index.html')}")

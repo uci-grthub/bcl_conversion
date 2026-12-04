@@ -100,8 +100,8 @@ The workflow automatically discovers lanes, manages dependencies, and can run on
 6. Once the run completes, copy results to the connected USB drive:
     - Target drives: 3–4 TB or 14 TB
     - Estimated copy time: ~3–4 hours (depends on I/O)
-7. Generate and validate project links on Nextcloud; send reports to kstachel@uci.edu.
-8. Forward reports to mloakes@uci.edu (CC: chungs@uci.edu).
+7. Generate and validate project links on Nextcloud; send reports to the operator (`EMAIL_RECIPIENT` in `.env`).
+8. Forward reports to the facility contact (`FACILITY_EMAIL`, bcc `FACILITY_BCC_EMAIL`).
 9. Clients download data from Nextcloud using the project links included in the emails.
 
 

@@ -26,15 +26,18 @@ REPO = os.path.dirname(os.path.abspath(__file__))
 STAGING = REPO
 MIRROR = "/mnt/jbod_localdisk/nextshare/bcl_convert/NovaSeqX/xR128"
 METADATA = os.path.join(REPO, "metadata/261109_25B_25HVN2LT4_PE151_xR128.xlsx")
-SENDER = "kstachel@uci.edu"
-CC = "mloakes@uci.edu"
+# Addresses come from .env (loaded by `pixi run`), never from this file.
+SENDER = os.environ.get("EMAIL_SENDER", "")
+CC = os.environ.get("FACILITY_EMAIL", "")
 # Customer contacts and extra bcc addresses live in a gitignored local file,
 # never in the repo:
 #   bcc: [addr, ...]                       # added to BCC_COMMITTED
 #   recipients: {order: [first name, email]}
 #   sheet_typos: {order: summary-sheet email}   # sheet contact known wrong
 CONTACTS = os.path.join(REPO, "customer_emails_xR128.yaml")
-BCC_COMMITTED = ["chungs@uci.edu"]
+BCC_COMMITTED = [a.strip() for a in os.environ.get("FACILITY_BCC_EMAIL", "").split(",") if a.strip()]
+if not SENDER or not CC:
+    sys.exit("ERROR: set EMAIL_SENDER and FACILITY_EMAIL in .env")
 GREETING = "Dear GRT Hub User,"
 
 

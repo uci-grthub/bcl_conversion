@@ -22,7 +22,12 @@ ORDER = "1126I-08"
 KEEP = {5, 6, 7, 8}
 SRC_DIR = f"Reports/order_{ORDER}"
 OUT_DIR = f"Reports/order_{ORDER}_L5-8"
-SENDER = RECEIVER = CC = "kstachel@uci.edu"
+# Addresses come from .env (loaded by `pixi run`), never from this file.
+SENDER = os.environ.get("EMAIL_SENDER", "")
+RECEIVER = os.environ.get("OPS_EMAIL", "") or SENDER
+CC = os.environ.get("EMAIL_CC", "") or SENDER
+if not SENDER:
+    sys.exit("ERROR: set EMAIL_SENDER in .env")
 SUBJECT = f"Sequencing Report for Order {ORDER} (Lanes 5-8)"
 BLOCK = '<div style="background: #e6f2ff;'
 SAMPLES_HDR = "<!-- Samples Section Header -->"
