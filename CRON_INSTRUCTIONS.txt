@@ -75,3 +75,10 @@ Notes:
   It refuses to run while the staging copy still exists (sync_run would pick that one),
   uses the same .post_<step>.done markers in the mirror, and emails once all three
   backups are done so the raw run dir can be deleted by hand.
+- NFS watchdog (scripts/notify_nfs_down.sh): emails kstachel@uci.edu when the JBOD NFS
+  mount (/mnt/jbod_localdisk) stops responding while any run is in progress (.auto_launched
+  without .published_ok or both HPC3 backup markers, or a held run lock). One email when it
+  goes down, one reminder after 2 h, one when it is back that lists runs whose publish
+  failed. Cron never retries a failed publish: in each listed run dir run
+  `pixi run publish && touch .published_ok`. Cron calls the .src copy every 5 min:
+    */5 * * * * /staging/nextcloud/testing_illumina/.src/notify_nfs_down.sh >> /staging/nextcloud/testing_illumina/.src/notify_nfs_down.log 2>&1  # nfs-watch
