@@ -14,6 +14,13 @@
 # Cron calls the copy in /staging/nextcloud/testing_illumina/.src (every 5 min):
 #   */5 * * * * /staging/nextcloud/testing_illumina/.src/notify_nfs_down.sh >> /staging/nextcloud/testing_illumina/.src/notify_nfs_down.log 2>&1  # nfs-watch
 #
+# Addresses come from the environment, loaded from $STAGING_ROOT/.env and ~/.env
+# (never hardcoded here):
+#   NFS_WATCH_TO    recipient (required)
+#   NFS_WATCH_CC    cc (optional; one address unless send_email.py splits lists)
+#   NFS_WATCH_FROM  sender (optional; defaults to EMAIL_SENDER, which must match
+#                   the GMAIL_APP_PASSWORD account)
+#
 # Overridable for testing: NFS_MOUNT, STAGING_ROOT, STATE_DIR, SEND_EMAIL_PY,
 # SEND_EMAIL_DRY_RUN=1 (send_email.py prints instead of sending).
 
@@ -24,8 +31,6 @@ NFS_PROBE="${NFS_PROBE:-$NFS_MOUNT/nextshare}"
 STAGING_ROOT="${STAGING_ROOT:-/staging/nextcloud/testing_illumina}"
 STATE_DIR="${STATE_DIR:-$STAGING_ROOT/.src}"
 SEND_EMAIL_PY="${SEND_EMAIL_PY:-$STAGING_ROOT/.src/send_email.py}"
-SENDER="kstachel@uci.edu"
-RECIPIENT="kstachel@uci.edu"
 REMIND_AFTER_MIN="${REMIND_AFTER_MIN:-120}"
 
 STATE="$STATE_DIR/.nfs_down.state"
@@ -37,6 +42,14 @@ for f in "$STAGING_ROOT/.env" "$HOME/.env"; do [ -f "$f" ] && . "$f"; done
 set +a
 
 log() { echo "$(date '+%F %T') $*"; }
+
+SENDER="${NFS_WATCH_FROM:-${EMAIL_SENDER:-}}"
+RECIPIENT="${NFS_WATCH_TO:-}"
+CC="${NFS_WATCH_CC:-$SENDER}"
+if [ -z "$SENDER" ] || [ -z "$RECIPIENT" ]; then
+  log "ERROR: set NFS_WATCH_TO and NFS_WATCH_FROM (or EMAIL_SENDER) in $STAGING_ROOT/.env or ~/.env"
+  exit 1
+fi
 
 lock_held() {  # true if another process holds an flock on $1
   [ -f "$1" ] || return 1
@@ -81,7 +94,7 @@ send() {  # subject, html body
   local body; body="$(mktemp "${TMPDIR:-/tmp}/nfs_watch_XXXXXX.html")"
   printf '%s\n' "$2" > "$body"
   local rc=0
-  python3 "$SEND_EMAIL_PY" "$SENDER" "$RECIPIENT" "$1" "$body" || rc=$?
+  python3 "$SEND_EMAIL_PY" "$SENDER" "$RECIPIENT" "$1" "$body" none "$CC" || rc=$?
   rm -f "$body"
   return $rc
 }
