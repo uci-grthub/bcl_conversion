@@ -265,7 +265,7 @@ processed_novaseqx_backup() {
     # very backup's output to it, so it always differs by the time we check.
     diff=$(rsync -anH --itemize-changes "${group_opts[@]}" "${excludes[@]}" \
            --exclude "/${name}/logs/cron_run.log" \
-           "$src" "${host}:${dest_base}/")
+           "$src" "${host}:${dest_base}/" | _proc_backup_real_diffs)
     if [[ -n "$diff" ]]; then
         _backup_record_transfer proc_backup "${record[@]}" --status incomplete
         rm -f "$stats_file"
@@ -280,6 +280,17 @@ processed_novaseqx_backup() {
     _backup_report_group "$host" "$dest_base" "$name" "$backup_group" proc_backup
 
     echo "[proc_backup] complete and verified: ${host}:${dest}"
+}
+
+# Filter verify-pass itemize output down to differences that mean missing data.
+# Drops symlinks whose only difference is the permission bits (`.L...p.....`):
+# Linux cannot set a symlink's mode, so rsync re-reports these on every pass
+# against the HPC3 share and the verify could never come back clean (seen with
+# the output/<lane>/fqtk/ links fqtk demux creates). Anything else -- a missing
+# or retargeted link (cL+++++++ / .L.c...), or any regular file -- is kept.
+# Always exits 0 so `set -o pipefail` does not trip when nothing is left.
+_proc_backup_real_diffs() {
+    grep -vE '^\.L\.\.\.p\.\.\.\.\.[[:space:]]' || true
 }
 
 # Allow direct execution: `bash scripts/backup_processed_run.sh <run> ...`
