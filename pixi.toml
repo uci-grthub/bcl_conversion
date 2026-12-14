@@ -55,6 +55,10 @@ dry-run = "snakemake -n"
 init = "bash scripts/init_run.sh"
 # Validate the metadata workbook before a real run
 validate = "python run_validation.py"
+# Compare the workbook's sample names and barcodes with each order's iLab request
+# form (report only, results/ilab_check_<workbook>.xlsx). Needs ILAB_TOKEN; `validate`
+# runs it too. `pixi run ilab-check -- --offline` reuses metadata/ilab/*.json.
+ilab-check = "python src/ilab_check.py"
 # Unit tests (tests/). Plain pytest functions, run by a bundled runner so the
 # suite works without adding pytest to the environment: `pixi run test backfill`
 # limits it to matching files.

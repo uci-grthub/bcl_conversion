@@ -23,7 +23,7 @@ pixi run init                 # add --sequencer novaseqx|miseqi100|miseq if the 
 $EDITOR snakemake_config_project.yaml         # confirm data_dir; set email_* to YOUR address
 
 # 5. Validate metadata + preview the plan (no processing happens)
-pixi run validate
+pixi run validate        # also compares names/barcodes with iLab (results/ilab_check_*.xlsx)
 pixi run dry-run
 
 # 6. Run the full workflow (adjust cores to the host, max 32)

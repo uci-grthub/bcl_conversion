@@ -64,3 +64,15 @@ if __name__ == "__main__":
         import traceback
         traceback.print_exc()
         exit(1)
+
+    # iLab cross-check: report only, never fails validation.
+    print("=" * 80)
+    if not os.environ.get("ILAB_TOKEN"):
+        print("iLab check skipped: ILAB_TOKEN not set")
+    else:
+        try:
+            from ilab_check import main as ilab_main
+            if ilab_main([metadata_file]) == 2:
+                print("Warning: iLab check could not reach iLab; validation result unaffected")
+        except Exception as e:
+            print(f"Warning: iLab check failed ({e}); validation result unaffected")
