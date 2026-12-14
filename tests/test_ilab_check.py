@@ -109,6 +109,21 @@ def test_loose_names_match():
     assert _checks(out, WARN) == [] and _checks(out, ERROR) == []
 
 
+def test_separators_in_names_are_ignored():
+    ilab = form_summary(_bundle([_grid("enter_label_here", BARCODE_LIST_HEADER,
+                                       [["Reference 3", "i7.1", "AAAACCCC", "", ""]])]))
+    out = compare_order("0199I-01", [_summary()], [_sample("Reference3", "AAAACCCC")], ilab)
+    assert out == []
+
+
+def test_lab_mismatch_reported_once_per_lab_id():
+    ilab = form_summary(_bundle([BARCODES], lab="Other, Olga (UCI) Lab"))
+    rows = [_summary(lab="SequA", lane=str(n), project=f"P_Lane{n}") for n in (1, 2, 3)]
+    out = compare_order("0199I-01", rows, [_sample("S1", "AAAACCCC")], ilab)
+    labs = [f for f in out if f["check"] == "lab"]
+    assert len(labs) == 1 and "lane 3 group 1 P_Lane3" in labs[0]["message"]
+
+
 def test_duplicate_ilab_names_pick_the_row_with_matching_barcodes():
     grid = _grid("enter_label_here", BARCODE_LIST_HEADER, [
         ["Con", "UDI_1", "AAAACCCC", "", "GGGGTTTT"],

@@ -6,8 +6,8 @@ same name and compare what the customer submitted with what staff typed in:
 sample names, index names, i7 and i5 sequences, contact email and lab.
 
 Report-only: findings go to the console and to an .xlsx; the exit code is 0
-whatever is found. It is 2 only when iLab cannot be reached or rejects the
-token, and 1 on a bad argument.
+whatever is found. It is 2 when iLab cannot be reached or rejects the token,
+or on a bad argument (argparse).
 
     pixi run ilab-check                      # workbook from snakemake_config_project.yaml
     pixi run ilab-check metadata/run.xlsx
@@ -142,8 +142,8 @@ def load_workbook(path):
 # --- Comparison -----------------------------------------------------------------
 
 def _key(name):
-    """Name compared loosely: DRAGEN-safe, case-folded, '-' same as '_', '+' as 'plus'."""
-    return dragen_safe_name(str(name).replace("+", "plus")).replace("-", "_").lower()
+    """Name compared loosely: case-folded, '+' as 'plus', separators (space - _ .) ignored."""
+    return re.sub(r"[^a-z0-9]", "", dragen_safe_name(str(name).replace("+", "plus")).lower())
 
 
 def _rc(s):
@@ -216,14 +216,15 @@ def compare_order(order, summary_rows, wb_rows, ilab):
                             workbook=", ".join(sorted(contacts)), ilab=ilab["owner_email"]))
 
     lab_text = re.sub(r"[^a-z]", "", " ".join([ilab["lab_name"]] + ilab["pi_names"]).lower())
-    for s in summary_rows:
+    for lab in dict.fromkeys(s["lab"] for s in summary_rows if s["lab"]):
         # Lab IDs are the PI's surname plus first initial: LaSpA -> "laspa" in "La Spada, Albert".
-        stem = re.sub(r"[^a-z]", "", re.sub(r"[A-Z]$", "", s["lab"]).lower())
+        stem = re.sub(r"[^a-z]", "", re.sub(r"[A-Z]$", "", lab).lower())
         if stem and lab_text and stem not in lab_text:
+            where = "; ".join(f"lane {s['lane']} group {s['group']} {s['project']}"
+                              for s in summary_rows if s["lab"] == lab)
             out.append(_finding(WARN, order, "lab",
-                                f"Lab ID does not match iLab lab/PI (lane {s['lane']} group {s['group']}, "
-                                f"{s['project']}); wrong Order ID?",
-                                workbook=s["lab"], ilab=ilab["lab_name"]))
+                                f"Lab ID does not match iLab lab/PI ({where}); wrong Order ID?",
+                                workbook=lab, ilab=ilab["lab_name"]))
 
     # De-duplicate: one project can sit in several lanes.
     seen, rows = set(), []
