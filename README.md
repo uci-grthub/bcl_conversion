@@ -28,10 +28,10 @@ iLab request → metadata workbook → run setup → pixi run all → publish �
   customer      GRTHub staff        staff        └──────────── cron, automatic ────────────┘
 ```
 
-1. **iLab → metadata workbook (manual).** Our iLab instance has no API access, so staff
-   build the `.xlsx` by hand from the request form: the Summary sheet (lane, group, project,
-   masking) and one barcode tab per project (sample names, i7/i5 as submitted, Lab ID and
-   order ID). See [Metadata Format](#metadata-format).
+1. **iLab → metadata workbook (manual).** Staff build the `.xlsx` by hand from the request
+   form: the Summary sheet (lane, group, project, masking) and one barcode tab per project
+   (sample names, i7/i5 as submitted, Lab ID and order ID). See [Metadata Format](#metadata-format).
+   `pixi run validate` then checks the typing against iLab (see [iLab check](#ilab-check)).
 2. **Run setup (manual).** Clone into a run-named dir, copy the workbook into `metadata/`, then
    `pixi run init`, `pixi run validate`, `pixi run dry-run` ([SOP.md](SOP.md)). Add the
    cron lines for `run_and_backup_when_ready.sh <usb_base>` ([CRON_INSTRUCTIONS.txt](CRON_INSTRUCTIONS.txt)).
@@ -50,10 +50,26 @@ converts with bcl-convert in Singularity under Slurm and writes a `handoff/` man
 run dir is then copied to the DRAGEN server, where `run_delivery.sh` creates the Nextcloud
 links, reports and emails. Use it when DRAGEN is busy or down; it is slower and queue-bound.
 
-**Possible future: metadata from iLab.** With iLab API access and structured barcode fields
-on the request form, an export script could draft the workbook (names, barcodes, order IDs,
-contacts). Staff would still pack lanes and groups, set masking and review the draft before
-`pixi run validate`. Everything after that is unchanged.
+### iLab check
+
+`pixi run ilab-check` (also run by `pixi run validate` when `ILAB_TOKEN` is set) looks up each
+Summary Order ID as an iLab service request (`src/ilab_client.py`, read-only API, core 5672)
+and compares the request's form grids with the workbook:
+
+- sample names (loose match: case, `-`/`_`/space, `+`/`plus`), i7, and i5 in either orientation;
+  sequences are compared over the shorter length, so 8-mer trims of 10-mers still match
+- Lab ID against the iLab lab/PI name; a mismatch usually means a wrong Order ID
+- order IDs on sample tabs missing from the Summary, and Summary orders with no samples
+
+It is report only: findings print to the console and go to `results/ilab_check_<workbook>.xlsx`;
+the run is never blocked. Raw responses are saved to `metadata/ilab/<order>.json`
+(`pixi run ilab-check -- --offline` re-checks from them). Orders whose barcodes came as an
+attachment instead of a form grid are listed as "check by hand". Orders split across runs
+show leftover iLab rows as info.
+
+**Possible future: metadata from iLab.** The same API could draft the workbook (names,
+barcodes, order IDs, contacts). Staff would still pack lanes and groups, set masking and review
+the draft before `pixi run validate`. Everything after that is unchanged.
 
 ## Installation
 
