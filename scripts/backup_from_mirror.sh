@@ -23,6 +23,19 @@
 
 set -uo pipefail
 
+# Size for the email. gdu scans directories in parallel, much faster than du's
+# one-file-at-a-time walk; du is the fallback. Bounded so a slow scan never
+# holds up the email.
+dir_size() {
+  local out=""
+  if command -v gdu >/dev/null 2>&1; then
+    out="$(timeout "${DIR_SIZE_TIMEOUT:-300}" gdu -n -p -s "$1" 2>/dev/null | awk '{print $1 $2}')"
+  else
+    out="$(timeout "${DIR_SIZE_TIMEOUT:-300}" du -sh "$1" 2>/dev/null | cut -f1)"
+  fi
+  echo "${out:-n/a}"
+}
+
 STAGING_ROOT="/staging/nextcloud/testing_illumina"
 SEND_EMAIL_PY="$STAGING_ROOT/.src/send_email.py"
 ENV_FILE="$STAGING_ROOT/.env"
@@ -73,7 +86,7 @@ done
 
 raw_dir="$(sed -n 's/^data_dir:[[:space:]]*"\{0,1\}\([^"]*\)"\{0,1\}[[:space:]]*$/\1/p' snakemake_config_project.yaml | head -1)"
 raw_size="n/a"
-[ -n "$raw_dir" ] && [ -d "$raw_dir" ] && raw_size="$(du -sh "$raw_dir" 2>/dev/null | cut -f1)"
+[ -n "$raw_dir" ] && [ -d "$raw_dir" ] && raw_size="$(dir_size "$raw_dir")"
 # Secrets: the shared $ENV_FILE has no GMAIL_APP_PASSWORD; it lives in ~/.env,
 # the same per-user file scripts/load_dotenv.sh reads for the pipeline. Load both
 # (~/.env wins) and export everything, so send_email.py sees the password.

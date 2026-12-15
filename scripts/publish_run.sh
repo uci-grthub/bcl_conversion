@@ -126,7 +126,8 @@ say "step 2/6 done in $(elapsed "$t0" "$t1")"
 # Already inside the pixi env (snakemake + SNAKEMAKE_PROFILE on PATH/env);
 # SNAKEMAKE_PROFILE is relative, so it resolves to the mirror's own profile.
 cd "$SYNC_RUN_DEST"
-say "mirror size: $(du -sh . 2>/dev/null | cut -f1)"
+# du over NFS is one round trip per file; opt in with SIZE_SCAN=1.
+[[ "${SIZE_SCAN:-0}" == "1" ]] && say "mirror size: $(du -sh . 2>/dev/null | cut -f1)"
 
 step "step 3/6: hardlink byte-identical FASTQs (in $SYNC_RUN_DEST)"
 if [[ "${SKIP_DEDUPE:-0}" == "1" ]]; then
@@ -141,7 +142,7 @@ else
     fi
     t1=$(date +%s)
     say "step 3/6 done in $(elapsed "$t0" "$t1")"
-    say "mirror size after dedupe: $(du -sh . 2>/dev/null | cut -f1)"
+    [[ "${SIZE_SCAN:-0}" == "1" ]] && say "mirror size after dedupe: $(du -sh . 2>/dev/null | cut -f1)"
 fi
 
 step "step 4/6: snakemake --touch all (in $SYNC_RUN_DEST)"
