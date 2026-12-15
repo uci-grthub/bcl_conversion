@@ -121,7 +121,8 @@ sync_run() {
         if ! printf '%s\n' "${subdirs[@]}" | xargs -P"$parallel" -I{} \
             sh -c '
                 started=$(date +%s)
-                echo "[sync_run $(date +%H:%M:%S)] START  output/{} ($(du -sh "$1/output/{}" 2>/dev/null | cut -f1))"
+                size=""; [ "${SIZE_SCAN:-0}" = 1 ] && size=" ($(du -sh "$1/output/{}" 2>/dev/null | cut -f1))"
+                echo "[sync_run $(date +%H:%M:%S)] START  output/{}$size"
                 rsync -aWq "$1/output/{}" "$2/output/"
                 status=$?
                 if [ "$status" -ne 0 ]; then

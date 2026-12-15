@@ -203,7 +203,14 @@ processed_novaseqx_backup() {
     local -a rsync_opts=(-a -H --partial --append-verify)
     [[ -n "${BWLIMIT:-}" ]] && rsync_opts+=(--bwlimit="$BWLIMIT")
 
-    echo "[proc_backup] src:  $src ($(du -sh "$src" 2>/dev/null | cut -f1))"
+    # No du here by default: on the NFS-mounted JBOD it costs one round trip per
+    # file (20+ minutes on a processed run) just to print a number. The size is
+    # reported from rsync's own --stats after the transfer. SIZE_SCAN=1 restores it.
+    if [[ "${SIZE_SCAN:-0}" == "1" ]]; then
+        echo "[proc_backup] src:  $src ($(du -sh "$src" 2>/dev/null | cut -f1))"
+    else
+        echo "[proc_backup] src:  $src"
+    fi
     echo "[proc_backup] dest: ${host}:${dest}"
     echo "[proc_backup] excluded: ${excludes[*]}"
     echo "[proc_backup] group:    ${backup_group:-<source group, unmapped>}"
@@ -242,6 +249,7 @@ processed_novaseqx_backup() {
         echo "[proc_backup] ERROR: transfer failed -- rerun to resume" >&2
         return 1
     fi
+    echo "[proc_backup] size: $(grep -m1 '^Total file size' "$stats_file" | sed 's/^Total file size: *//')"
 
     # --append-verify skips any file already the same size on the remote, so a
     # same-size file that changed (a git ref, a rewritten pack, an edited script)

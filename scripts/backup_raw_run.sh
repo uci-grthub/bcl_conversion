@@ -207,7 +207,14 @@ raw_novaseqx_backup() {
     local -a rsync_opts=(-a --partial --append-verify)
     [[ -n "${BWLIMIT:-}" ]] && rsync_opts+=(--bwlimit="$BWLIMIT")
 
-    echo "[raw_backup] src:  $src ($(du -sh "$src" 2>/dev/null | cut -f1))"
+    # No du here by default: on the NFS-mounted JBOD it costs one round trip per
+    # file (20+ minutes on a processed run) just to print a number. The size is
+    # reported from rsync's own --stats after the transfer. SIZE_SCAN=1 restores it.
+    if [[ "${SIZE_SCAN:-0}" == "1" ]]; then
+        echo "[raw_backup] src:  $src ($(du -sh "$src" 2>/dev/null | cut -f1))"
+    else
+        echo "[raw_backup] src:  $src"
+    fi
     echo "[raw_backup] dest: ${host}:${dest}"
     echo "[raw_backup] excluded: ${excludes[*]:-none}"
     echo "[raw_backup] group:    ${backup_group:-<source group, unmapped>}"
@@ -245,6 +252,7 @@ raw_novaseqx_backup() {
         echo "[raw_backup] ERROR: transfer failed -- rerun to resume" >&2
         return 1
     fi
+    echo "[raw_backup] size: $(grep -m1 '^Total file size' "$stats_file" | sed 's/^Total file size: *//')"
 
     # Verify by re-running as a dry run: anything still listed did not land.
     # No --delete here; this must never be able to remove anything on the share.
