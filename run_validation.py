@@ -65,14 +65,14 @@ if __name__ == "__main__":
         traceback.print_exc()
         exit(1)
 
-    # iLab cross-check: report only, never fails validation.
+    # iLab + Virtual Clipboard cross-check: report only, never fails validation.
     print("=" * 80)
-    if not os.environ.get("ILAB_TOKEN"):
-        print("iLab check skipped: ILAB_TOKEN not set")
+    if not (os.environ.get("ILAB_TOKEN") or os.environ.get("CLIPBOARD_URL")):
+        print("iLab/clipboard check skipped: neither ILAB_TOKEN nor CLIPBOARD_URL set")
     else:
         try:
             from ilab_check import main as ilab_main
             if ilab_main([metadata_file]) == 2:
-                print("Warning: iLab check could not reach iLab; validation result unaffected")
+                print("Warning: neither iLab nor the clipboard could be read; validation result unaffected")
         except Exception as e:
-            print(f"Warning: iLab check failed ({e}); validation result unaffected")
+            print(f"Warning: iLab/clipboard check failed ({e}); validation result unaffected")

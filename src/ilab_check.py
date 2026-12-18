@@ -3,15 +3,19 @@
 
 For every Order ID in the workbook's Summary tab, fetch the iLab request of the
 same name and compare what the customer submitted with what staff typed in:
-sample names, index names, i7 and i5 sequences, contact email and lab.
+sample names, index names, i7 and i5 sequences, contact email and lab. Each
+order is also looked up on the Virtual Clipboard (src/clipboard.py): logged at
+intake, same Lab ID, for the NovaSeq X Plus, sample count.
 
 Report-only: findings go to the console and to an .xlsx; the exit code is 0
-whatever is found. It is 2 when iLab cannot be reached or rejects the token,
-or on a bad argument (argparse).
+whatever is found. It is 2 when neither iLab nor the clipboard can be read
+(or iLab fails mid-check), or on a bad argument (argparse). Either source alone
+is enough: the other is skipped with a note.
 
     pixi run ilab-check                      # workbook from snakemake_config_project.yaml
     pixi run ilab-check metadata/run.xlsx
-    pixi run ilab-check -- --offline         # reuse metadata/ilab/*.json, no API calls
+    pixi run ilab-check -- --offline         # reuse metadata/ilab/*.json + metadata/clipboard.json
+    pixi run ilab-check -- --clipboard clip.xlsx   # clipboard from a download, not the web app
 """
 import argparse
 import json
@@ -22,6 +26,7 @@ import sys
 import openpyxl
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import clipboard  # noqa: E402
 from ilab_client import ILabClient, ILabError, form_summary  # noqa: E402
 from naming import dragen_safe_name  # noqa: E402
 
@@ -328,20 +333,23 @@ def compare_order(order, summary_rows, wb_rows, ilab):
     return list({tuple(f.values()): f for f in out}.values())
 
 
-def run_check(summary, samples, fetch):
-    """All findings. fetch(order_id) -> form_summary dict or None."""
+def run_check(summary, samples, fetch, clip=None):
+    """All findings. fetch(order_id) -> form_summary dict or None; fetch=None skips iLab.
+    clip: clipboard.index() of the Virtual Clipboard, or None to skip it."""
     orders = list(dict.fromkeys(s["order"] for s in summary))
-    findings, checked = [], []
+    findings = []
     for order in orders:
         srows = [s for s in summary if s["order"] == order]
         wrows = [r for r in samples if r["order"] == order]
-        ilab = fetch(order)
-        res = compare_order(order, srows, wrows, ilab)
-        if not any(f["severity"] in (ERROR, WARN) for f in res):
-            res.append(_finding(INFO, order, "ok",
-                                f"{len(wrows)} workbook rows match iLab ({len(ilab['barcodes']) if ilab else 0} barcode rows)"))
-        findings.extend(res)
-        checked.append(order)
+        if fetch is not None:
+            ilab = fetch(order)
+            res = compare_order(order, srows, wrows, ilab)
+            if not any(f["severity"] in (ERROR, WARN) for f in res):
+                res.append(_finding(INFO, order, "ok",
+                                    f"{len(wrows)} workbook rows match iLab ({len(ilab['barcodes']) if ilab else 0} barcode rows)"))
+            findings.extend(res)
+        if clip is not None:
+            findings.extend(clipboard.check_order(order, srows, wrows, clip))
     orphan = sorted({r["order"] for r in samples} - set(orders) - {""})
     for o in orphan:
         tabs = sorted({r["tab"] for r in samples if r["order"] == o})
@@ -377,13 +385,32 @@ def _offline_fetch(cache_dir):
     return fetch
 
 
+def _load_clipboard(args):
+    """clipboard.index() of the Virtual Clipboard, or None (with a note) when unavailable."""
+    try:
+        if args.clipboard:
+            rows = clipboard.load(args.clipboard)
+        elif args.offline:
+            if not os.path.exists(args.clipboard_cache):
+                print(f"Clipboard check skipped: no saved copy at {args.clipboard_cache}")
+                return None
+            rows = clipboard.load(args.clipboard_cache)
+        else:
+            rows = clipboard.fetch()
+            clipboard.save(rows, args.clipboard_cache)
+        return clipboard.index(clipboard.parse(rows))
+    except (clipboard.ClipboardError, OSError) as e:
+        print(f"Clipboard check skipped: {e}")
+        return None
+
+
 def write_report(findings, out_path):
     os.makedirs(os.path.dirname(out_path) or ".", exist_ok=True)
     wb = openpyxl.Workbook()
     ws = wb.active
     ws.title = "iLab check"
     cols = ["severity", "order", "sample", "check", "workbook", "ilab", "message"]
-    ws.append(cols)
+    ws.append([c if c != "ilab" else "iLab / clipboard" for c in cols])
     rank = {ERROR: 0, WARN: 1, INFO: 2}
     for f in sorted(findings, key=lambda f: (rank[f["severity"]], f["order"], f["sample"])):
         ws.append([f[c] for c in cols])
@@ -400,7 +427,12 @@ def main(argv=None):
     ap.add_argument("--out", help="report path (default results/ilab_check_<workbook>.xlsx)")
     ap.add_argument("--cache-dir", default="metadata/ilab",
                     help="where raw iLab responses are saved / read with --offline")
-    ap.add_argument("--offline", action="store_true", help="use --cache-dir only, no API calls")
+    ap.add_argument("--offline", action="store_true",
+                    help="use --cache-dir and --clipboard-cache only, no API calls")
+    ap.add_argument("--clipboard", metavar="FILE",
+                    help="Virtual Clipboard from a saved .json/.csv/.xlsx instead of the web app")
+    ap.add_argument("--clipboard-cache", default="metadata/clipboard.json",
+                    help="where the clipboard is saved / read with --offline")
     args = ap.parse_args(argv)
     if not args.metadata_file or not os.path.exists(args.metadata_file):
         ap.error(f"metadata workbook not found: {args.metadata_file}")
@@ -410,21 +442,24 @@ def main(argv=None):
         print("No Order IDs found in the Summary tab; nothing to check.")
         return 0
 
+    fetch = None
     if args.offline:
         fetch = _offline_fetch(args.cache_dir)
     else:
         try:
             client = ILabClient(cache_dir=args.cache_dir)
+
+            def fetch(order):
+                bundle = client.fetch_order(order)
+                return form_summary(bundle) if bundle else None
         except ILabError as e:
             print(f"iLab check skipped: {e}")
-            return 2
-
-        def fetch(order):
-            bundle = client.fetch_order(order)
-            return form_summary(bundle) if bundle else None
+    clip = _load_clipboard(args)
+    if fetch is None and clip is None:
+        return 2
 
     try:
-        findings = run_check(summary, samples, fetch)
+        findings = run_check(summary, samples, fetch, clip)
     except ILabError as e:
         print(f"iLab check failed: {e}")
         return 2
@@ -435,11 +470,13 @@ def main(argv=None):
 
     counts = {s: sum(f["severity"] == s for f in findings) for s in (ERROR, WARN, INFO)}
     orders = len({s["order"] for s in summary})
-    print(f"iLab check: {orders} orders, {counts[ERROR]} errors, {counts[WARN]} warnings")
+    sources = " + ".join(n for n, on in (("iLab", fetch), ("clipboard", clip is not None)) if on)
+    print(f"iLab check ({sources}): {orders} orders, {counts[ERROR]} errors, {counts[WARN]} warnings")
     for f in findings:
         if f["severity"] in (ERROR, WARN):
+            src = "clipboard" if f["check"].startswith("clipboard") else "iLab"
             extra = " | ".join(x for x in (f["sample"], f"workbook={f['workbook']}" if f["workbook"] else "",
-                                            f"iLab={f['ilab']}" if f["ilab"] else "") if x)
+                                            f"{src}={f['ilab']}" if f["ilab"] else "") if x)
             print(f"  {f['severity'].upper():5} {f['order']:10} {f['message']}" + (f"  [{extra}]" if extra else ""))
     print(f"Report: {out}")
     return 0
