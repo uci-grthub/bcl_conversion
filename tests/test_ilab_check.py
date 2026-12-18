@@ -224,10 +224,51 @@ def test_run_check_and_offline_cli_write_report(tmp_path):
     with open(os.path.join(cache, "0199I-01.json"), "w") as fh:
         json.dump(_bundle([BARCODES]), fh)
     out = os.path.join(tmp_path, "report.xlsx")
-    assert main([path, "--offline", "--cache-dir", cache, "--out", out]) == 0
+    assert main([path, "--offline", "--cache-dir", cache, "--out", out,
+                 "--clipboard-cache", os.path.join(tmp_path, "none.json")]) == 0
     rows = list(openpyxl.load_workbook(out).active.iter_rows(values_only=True))
     assert rows[0][0] == "severity"
     assert ("error", "0199I-02") in {(r[0], r[1]) for r in rows[1:]}   # not in cache -> no request
     summary, samples = load_workbook(path)
     ok = run_check(summary, samples, lambda o: form_summary(_bundle([BARCODES])) if o == "0199I-01" else None)
     assert any(f["order"] == "0199I-01" and f["check"] == "ok" for f in ok)
+
+
+def _without_env(*names):
+    """Unset names; returns a function that restores them."""
+    saved = {n: os.environ.pop(n) for n in names if n in os.environ}
+    return lambda: os.environ.update(saved)
+
+
+def test_clipboard_alone_runs_without_ilab(tmp_path):
+    """No ILAB_TOKEN: the iLab part is skipped, the clipboard part still reports."""
+    restore = _without_env("ILAB_TOKEN")
+    try:
+        path = os.path.join(tmp_path, "run.xlsx")
+        _write_workbook(path)
+        clip = os.path.join(tmp_path, "clip.csv")
+        with open(clip, "w") as fh:
+            fh.write("Virtual Clipboard\n\nNo.,Date Received,Lab ID,User Name,Order ID,# of Samples,Sequencer,"
+                     "# of Reads (M),Date Done\n"
+                     "2,12/02/26,AcmeA,Ann,0199I-01,2,Novaseq X Plus,800,\n")
+        out = os.path.join(tmp_path, "report.xlsx")
+        assert main([path, "--clipboard", clip, "--out", out, "--cache-dir", os.path.join(tmp_path, "c")]) == 0
+    finally:
+        restore()
+    rows = list(openpyxl.load_workbook(out).active.iter_rows(values_only=True))
+    assert rows[0][5] == "iLab / clipboard"
+    got = {(r[0], r[1], r[3]) for r in rows[1:]}
+    assert ("warn", "0199I-02", "clipboard") in got        # not logged at intake
+    assert ("info", "0199I-01", "clipboard") in got        # found, no problems
+    assert not any(r[1] == "0199I-01" and r[0] != "info" for r in rows[1:])
+
+
+def test_no_source_at_all_exits_2(tmp_path):
+    restore = _without_env("ILAB_TOKEN", "CLIPBOARD_URL", "CLIPBOARD_TOKEN")
+    try:
+        path = os.path.join(tmp_path, "run.xlsx")
+        _write_workbook(path)
+        assert main([path, "--out", os.path.join(tmp_path, "r.xlsx"),
+                     "--clipboard-cache", os.path.join(tmp_path, "clip.json")]) == 2
+    finally:
+        restore()

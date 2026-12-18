@@ -52,7 +52,7 @@ links, reports and emails. Use it when DRAGEN is busy or down; it is slower and 
 
 ### iLab check
 
-`pixi run ilab-check` (also run by `pixi run validate` when `ILAB_TOKEN` is set) looks up each
+`pixi run ilab-check` (also run by `pixi run validate` when `ILAB_TOKEN` or `CLIPBOARD_URL` is set) looks up each
 Summary Order ID as an iLab service request (`src/ilab_client.py`, read-only API, core 5672)
 and compares the request's form grids with the workbook:
 
@@ -66,6 +66,15 @@ the run is never blocked. Raw responses are saved to `metadata/ilab/<order>.json
 (`pixi run ilab-check -- --offline` re-checks from them). Orders whose barcodes came as an
 attachment instead of a form grid are listed as "check by hand". Orders split across runs
 show leftover iLab rows as info.
+
+The same check looks each Order ID up on the Virtual Clipboard ('Illumina' tab, where staff log
+intake; `src/clipboard.py`): a warning when the order is not logged, its Lab ID differs, or the
+intake is not for the NovaSeq X Plus; info when '# of Samples' differs (staff often count pools).
+The clipboard is private, so it is read through the run planner's Apps Script web app
+(novaseqx_onboard `gas/planner/src/web.js`): set `CLIPBOARD_URL` (the web app's `/exec` URL)
+and `CLIPBOARD_TOKEN` in the shared `.env`. The tab is saved to `metadata/clipboard.json`
+(`--offline` reuses it); `--clipboard file.xlsx|.csv` reads a download instead. Either source
+works alone: the other is skipped with a note.
 
 **Possible future: metadata from iLab.** The same API could draft the workbook (names,
 barcodes, order IDs, contacts). Staff would still pack lanes and groups, set masking and review
