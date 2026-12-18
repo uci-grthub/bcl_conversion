@@ -8,6 +8,7 @@ import pandas as pd
 
 from barcode_collisions import find_unresolvable_pairs
 from naming import dragen_safe_name, normalize_project_name
+from single_cell import is_scalebio
 
 try:
     import openpyxl
@@ -549,6 +550,10 @@ def validate_metadata_and_write_report(metadata_file, out_xlsx=None):
             if project_col and sample_name_col:
                 for project in df[project_col].unique():
                     if pd.isna(project) or str(project).strip() == '' or str(project).lower() == 'nan':
+                        continue
+                    # ScaleBio repeats each Sample_ID once per i7 index on purpose
+                    # (BCL Convert merges them); keep the names as submitted.
+                    if is_scalebio(sheet, project):
                         continue
 
                     project_mask = df[project_col] == project
