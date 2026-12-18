@@ -436,6 +436,12 @@ except Exception:
             p = ""
         return ("10x" in p) or ("parse" in p) or ("bd" in p)
 
+try:
+    from single_cell import is_scalebio as _is_scalebio
+except Exception:
+    def _is_scalebio(*values):
+        return any("scale" in str(v).lower() for v in values if v is not None)
+
 
 def is_special_atac_project_or_sheet(name):
     """Return True for ATAC projects/sheets that need index-read preservation behavior."""
@@ -1625,21 +1631,33 @@ def generate_lane_samplesheets(metadata_file, lane_configs, project_lookup, mask
             # Ensure uniqueness
             final_names = []
             seen = set()
-            for name in lane_df['Sample_Name']:
+            # ScaleBio lists each sample once per i7 index under one Sample_ID; BCL
+            # Convert merges those rows into one FASTQ, so they keep the shared name.
+            _sheet_vals = (lane_df['__sheet_name__'] if '__sheet_name__' in lane_df.columns
+                           else pd.Series(None, index=lane_df.index))
+            _scalebio_rows = [_is_scalebio(s, p) for s, p in zip(_sheet_vals, lane_df['Project'])]
+            scalebio_names = {}
+            for name, row_is_scalebio in zip(lane_df['Sample_Name'], _scalebio_rows):
                 name = sanitize_sample_name(name)
 
                 # Prevent "Undetermined" as Sample_ID
                 if name.lower() == "undetermined":
                     name = "Sample_Undetermined"
-                
+
+                if row_is_scalebio and name in scalebio_names:
+                    final_names.append(scalebio_names[name])
+                    continue
+
                 candidate = name
                 counter = 1
                 while candidate in seen:
                     candidate = f"{name}_{counter}"
                     counter += 1
                 seen.add(candidate)
+                if row_is_scalebio:
+                    scalebio_names[name] = candidate
                 final_names.append(candidate)
-            
+
             ss_data['Sample_ID'] = final_names
             ss_data['Sample_Name'] = final_names
         else:
@@ -2045,6 +2063,16 @@ def generate_lane_samplesheets(metadata_file, lane_configs, project_lookup, mask
                 except:
                     return str(val)
             map_df['Group'] = lane_df['Group'].apply(format_group).values
+
+            # ScaleBio: 4 sheet rows (one per i7) share a Sample_ID and become one
+            # FASTQ set, so the renaming map keeps one row per sample (first index).
+            _map_sheets = (list(lane_df['__sheet_name__']) if '__sheet_name__' in lane_df.columns
+                           and len(lane_df) == len(map_df) else [None] * len(map_df))
+            _map_scalebio = pd.Series([_is_scalebio(sh, pr) for sh, pr in
+                                       zip(_map_sheets, map_df['Sample_Project'])], index=map_df.index)
+            if _map_scalebio.any():
+                _dup = _map_scalebio & map_df.duplicated(subset=['Lane', 'Sample_ID'], keep='first')
+                map_df = map_df[~_dup].reset_index(drop=True)
             
             # Add Position (P001, P002, ...) sorted by Group so Group 1 always gets lower positions
             map_df = map_df.sort_values(

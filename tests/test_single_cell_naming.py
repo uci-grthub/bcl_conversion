@@ -62,3 +62,17 @@ def test_other_tabs_unchanged(tmp_path):
     for naming in (True, False):
         assert single_cell.is_single_cell_project("LarkD_5V2_GEX", lane=8, group=1,
                                                   metadata_file=path, naming=naming)
+
+
+def test_scalebio_counts_as_single_cell():
+    # ScaleBio RNA (first run xR136, Lane 8 G1): tab "ScaleBio", project name with no token.
+    assert single_cell.sheet_tab_indicates_single_cell("ScaleBio")
+    assert single_cell.name_indicates_single_cell("SmithJ_ScaleRNA_v1.1")
+    assert not single_cell.sheet_tab_indicates_single_cell("Barcode List")
+
+
+def test_is_scalebio_matches_tab_or_project():
+    assert single_cell.is_scalebio("ScaleBio")
+    assert single_cell.is_scalebio(None, "SmithJ_ScaleRNA")
+    assert single_cell.is_scalebio(float("nan"), "BailJ_AZ1a") is False
+    assert not single_cell.is_scalebio("10x Dual Index", "KessK_10x3v4")

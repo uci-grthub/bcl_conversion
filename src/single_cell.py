@@ -1,8 +1,8 @@
-"""Single-cell project detection (10x / Parse / BD).
+"""Single-cell project detection (10x / Parse / BD / ScaleBio).
 
 Single-cell projects keep Illumina default FASTQ naming
 (``<Sample_Name>_S<num>_L00<lane>_R<read>_001.fastq.gz``) because CellRanger,
-the Parse pipeline and the BD tools all parse that convention.
+the Parse pipeline, the BD tools and the ScaleBio pipeline all parse that convention.
 
 Detection used to look only at the project name, which misses true single-cell
 orders whose submitted name has no "10x"/"Parse"/"BD" token (e.g. a Parse order
@@ -38,7 +38,7 @@ import glob
 from naming import normalize_project_name
 
 # Tokens shared by project names and Summary sheet tabs.
-SINGLE_CELL_TOKENS = ("10x", "parse", "bd")
+SINGLE_CELL_TOKENS = ("10x", "parse", "bd", "scale")
 
 # Sheet-tab tokens for bulk projects that still get Illumina default naming.
 # Matched with case, spaces, underscores and hyphens ignored ("BCL2FASTQ",
@@ -95,6 +95,28 @@ def sheet_tab_indicates_single_cell(tab):
     if t == "barcode list":
         return False
     return any(tok in t for tok in SINGLE_CELL_TOKENS)
+
+
+SCALEBIO_TOKEN = "scale"
+
+
+def is_scalebio(*values):
+    """True when any value (sheet tab name, project name) names a ScaleBio library.
+
+    ScaleBio RNA sheets list each sample once per i7 index (4 rows, one Sample_ID).
+    Those rows must keep the same Sample_ID so BCL Convert merges them into one
+    FASTQ per sample, so no _N suffixes are added and the renaming map keeps one
+    row per sample.
+    """
+    for v in values:
+        try:
+            if v is None or (isinstance(v, float) and v != v):
+                continue
+        except Exception:
+            continue
+        if SCALEBIO_TOKEN in str(v).lower():
+            return True
+    return False
 
 
 def sheet_tab_indicates_illumina_naming(tab):

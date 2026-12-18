@@ -250,3 +250,41 @@ def test_sample_name_fill_down_stops_at_project_boundary(tmp_path):
     msgs = pd.read_excel("out.xlsx", sheet_name="RECOMMENDED_CHANGES")["message"].tolist()
     assert any("blank in project 'MoreT_Riboseq_26D'" in m for m in msgs)
     assert not any("blank in project 'BrayM_dTAG_2plex'" in m for m in msgs)
+
+
+def test_scalebio_rows_keep_shared_sample_id(tmp_path):
+    # xR136: ScaleBio RNA lists each sample once per i7 (4 rows, one Sample_ID) so
+    # BCL Convert merges them into one FASTQ. Other tabs still get _N suffixes.
+    os.chdir(tmp_path)
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Summary"
+    ws.append([None, None, None, "Flowcell:TEST"])
+    ws.append([])
+    ws.append(["Lane", "Gr", "Order ID", "Lab ID", "Project Name", "Contact (E-mail)",
+               "Sample sheet tab", "Masking"])
+    ws.append([8, 1, "0199I-14", "BailJ", "BailJ_AZ1a", "b@example.edu",
+               "ScaleBio", "R1:151, I1:10, I2:10, R2:151"])
+    ws.append([8, 2, "0199I-15", "OthyS", "OthyS_RNAseq_2plex", "o@example.edu",
+               "Barcode List", "R1:151, I1:8, I2:8, R2:151"])
+    ws = wb.create_sheet("ScaleBio")
+    ws.append(["Lane", "Sample_Project", "Group", "Project", "Order ID", "Sample_ID",
+               "Sample_Name", "index", "index2", "Lab ID", "Email"])
+    for i7 in ("ATCTGCAGTC", "CAGAAGCTAG", "GCTCTCGCCT", "TGAGCATAGA"):
+        ws.append([8, None, 1, "BailJ_AZ1a", "0199I-14", "ScaleRNA-AP1_1A",
+                   "ScaleRNA-AP1_1A", i7, "CCGAATCCGA", "BailJ", "b@example.edu"])
+    ws = wb.create_sheet("Barcode List")
+    ws.append([])
+    ws.append(["Lane", "Group", "Order ID", "LabID", "Contact", "Project name",
+               "Sample Name", "Index Name", "i7 Barcode Sequence", "i5 Barcode Sequence"])
+    ws.append([8, 2, "0199I-15", "OthyS", "o@example.edu", "OthyS_RNAseq_2plex",
+               "S1", None, "TAACTAGC", "ACCTGCTT"])
+    ws.append([None, None, None, None, None, None, "S1", None, "CAACGCAA", "ATCATCCT"])
+    wb.save("in.xlsx")
+
+    validate_metadata_and_write_report("in.xlsx", out_xlsx="out.xlsx")
+
+    scale = pd.read_excel("out.xlsx", sheet_name="ScaleBio")
+    assert scale["Sample_Name"].tolist() == ["ScaleRNA-AP1_1A"] * 4
+    bl = pd.read_excel("out.xlsx", sheet_name="Barcode List")
+    assert bl["Sample Name"].dropna().tolist() == ["S1_1", "S1_2"]
