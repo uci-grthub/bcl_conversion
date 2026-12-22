@@ -29,6 +29,11 @@ SNAKEMAKE_PROFILE=profiles/default, so no --profile flag or manual env sourcing 
    that drive. A failed step is retried on the next tick; finished steps are skipped
    (.post_<step>.done markers). The backups open their own hpc3 connection by key auth:
      */30 * 25-30 9 * <run_dir>/run_and_backup_when_ready.sh /mnt/extusb3 >> <run_dir>/logs/cron_run.log 2>&1
+   The USB copy checks the run fits on the drive first and fails without copying if it does
+   not. Give a second drive as overflow: lanes go to the first drive while they fit and the
+   rest to the second, which is used only when needed (scripts/sync_usb_split.sh, plan in
+   .usb_split_plan):
+     */30 * 25-30 9 * <run_dir>/run_and_backup_when_ready.sh /mnt/extusb3 /mnt/extusb4 >> <run_dir>/logs/cron_run.log 2>&1
 
 5. After the run has published, remove its lines from the crontab. A dated entry such as
    `0 6 24 9 *` fires again every year if left behind.

@@ -360,14 +360,22 @@ Notes:
 
 ## Backups
 
-`run_and_backup_when_ready.sh [usb_base]` (the cron entry point) runs `run_when_ready.sh`
+`run_and_backup_when_ready.sh [usb_base [usb_base2]]` (the cron entry point) runs `run_when_ready.sh`
 (`pixi run all`, then `pixi run publish`). Only once both succeed does it run the backups, in order:
 
 | Step | Script | Destination |
 |---|---|---|
 | `raw_backup` | `scripts/backup_raw_run.sh` | BCL run dir → HPC3 `/dfs3b/ucightf_lab/NSRaw` |
 | `processed_backup` | `scripts/backup_processed_run.sh <run_id>` | run dir → HPC3 `/dfs3b/ucightf_lab/NSProcessed`, verified after copy |
-| `usb_sync` | `scripts/sync_usb.sh` | `output/` only, flattened, to `<usb_base>`; checked with `verify_mirror.py --flat` |
+| `usb_sync` | `scripts/sync_usb_split.sh` | `output/` only, flattened, to `<usb_base>` (overflow to `<usb_base2>`); checked with `verify_mirror.py --flat` |
+
+`usb_sync` runs `scripts/sync_usb_split.sh`, which first checks that the run fits on
+`<usb_base>` (free space minus `USB_RESERVE_GB`, default 200). If it fits, the whole run goes
+there. If not, and a second drive is given (`run_and_backup_when_ready.sh /mnt/extusb3
+/mnt/extusb4`), lanes go to the first drive in order while they fit and every later lane
+overflows to the second. With no second drive, nothing is copied and the step fails. The
+decision is saved in `.usb_split_plan` in the run dir, so a retry reuses it; delete that file
+to re-plan. Each copy is checked by `sync_usb.sh`.
 
 - Each finished step writes `.post_<step>.done` and is skipped on later ticks. A failed step
   is retried on the next tick.
