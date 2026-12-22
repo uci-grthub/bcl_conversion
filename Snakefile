@@ -2117,23 +2117,30 @@ rule compile_read_counts:
                                 (demux_df['Lane'] == lane) &
                                 (demux_df['SampleID'] == sample_name)
                             ]
-                            if len(by_sample) == 1:
-                                recorded = str(by_sample.iloc[0]['Sample_Project']).strip()
+                            recorded_projects = set(
+                                by_sample['Sample_Project'].astype(str).str.strip())
+                            if len(recorded_projects) == 1:
+                                # One project, one or more rows: several rows are
+                                # the index pairs of one multi-index sample.
                                 project_drift.append(
-                                    (lane, sample_name, project, recorded))
+                                    (lane, sample_name, project,
+                                     recorded_projects.pop()))
                                 matches = by_sample
-                            elif len(by_sample) > 1:
-                                # Two rows for one SampleID in one lane: nothing here
-                                # can say which is meant, so refuse to guess rather
-                                # than pick the first and report a plausible number.
+                            elif len(recorded_projects) > 1:
+                                # One SampleID under two projects in one lane:
+                                # nothing here can say which is meant, so refuse
+                                # to guess rather than report a plausible number.
                                 unmatched_samples.append(
                                     (lane, project, sample_name,
-                                     f"{len(by_sample)} rows share this SampleID in "
-                                     f"lane {lane}"))
+                                     f"this SampleID is under {len(recorded_projects)} "
+                                     f"projects in lane {lane}"))
 
                     if len(matches) > 0:
-                        # BCL Convert reports '# Reads' as read pairs (clusters), not individual reads
-                        read_pairs = int(matches.iloc[0]['# Reads'])
+                        # BCL Convert reports '# Reads' as read pairs (clusters), not
+                        # individual reads. A multi-index sample (ScaleBio: one
+                        # Sample_ID per i7, four rows) has one row per index pair,
+                        # all merged into its one FASTQ set, so sum every row.
+                        read_pairs = int(pd.to_numeric(matches['# Reads']).sum())
                     elif sample_name != "Undetermined" and not any(
                             entry[:3] == (lane, project, sample_name)
                             for entry in unmatched_samples):
@@ -3828,6 +3835,11 @@ rule check_low_reads:
                 else:
                     proj_rows = df[df["Sample_Project"].astype(str).isin(target_projects)].copy()
                     proj_rows["_reads"] = pd.to_numeric(proj_rows["# Reads"], errors="coerce").fillna(0).astype(int)
+                    # One row per sample: a multi-index sample (ScaleBio) has a
+                    # row per index pair, merged into one FASTQ set.
+                    _sid_col = "SampleID" if "SampleID" in proj_rows.columns else "Sample_ID"
+                    proj_rows = (proj_rows.groupby(_sid_col, as_index=False, sort=False)
+                                 ["_reads"].sum())
                     low = proj_rows[proj_rows["_reads"] < threshold]
 
                     if low.empty:
