@@ -1,3 +1,4 @@
+import csv
 import os
 import sys
 import glob
@@ -145,6 +146,66 @@ def rc_index2(barcode):
     if len(parts) == 2:
         return f"{parts[0]}-{_rc(parts[1])}"
     return _rc(str(barcode))
+
+def load_demux_counts(demux_csv):
+    """Read counts from a DRAGEN Demultiplex_Stats.csv.
+
+    Returns (by_index, by_sample, pairs, undetermined):
+      by_index      {(Sample_Project, Index): reads}, one entry per index pair
+      by_sample     {(Sample_Project, SampleID): reads}, summed over every index
+                    pair of the sample. A multi-index sample (ScaleBio: one
+                    Sample_ID per i7) has several rows but one FASTQ set, so its
+                    count is the sum, not any single row.
+      pairs         {(Sample_Project, SampleID): [(Index, reads), ...]}, the
+                    sample's index pairs in file order
+      undetermined  reads of the lane's Undetermined row (empty Index), or None
+    """
+    by_index, by_sample, pairs, undetermined = {}, {}, {}, None
+    with open(demux_csv, 'r') as handle:
+        for row in csv.DictReader(handle):
+            proj = (row.get('Sample_Project') or '').strip()
+            idx = (row.get('Index') or '').strip().rstrip('-')
+            sid = (row.get('SampleID') or row.get('Sample_ID') or '').strip()
+            try:
+                reads = int((row.get('# Reads') or '').strip())
+            except ValueError:
+                continue
+            if sid.lower() == 'undetermined':
+                undetermined = reads
+                continue
+            if proj and idx:
+                by_index[(proj, idx)] = reads
+            if proj and sid:
+                by_sample[(proj, sid)] = by_sample.get((proj, sid), 0) + reads
+                if idx:
+                    pairs.setdefault((proj, sid), []).append((idx, reads))
+    return by_index, by_sample, pairs, undetermined
+
+
+def barcode_cell_html(barcode, index_pairs):
+    """Barcode table cell: the barcode, or every index pair of a multi-index sample.
+
+    A multi-index sample (ScaleBio: one Sample_ID per i7) was demultiplexed on
+    several index pairs and delivered as one FASTQ set. List each pair with the
+    reads it contributed; the Paired Reads cell carries their sum.
+    """
+    if not index_pairs or len(index_pairs) < 2:
+        return barcode
+    th = ("padding: 3px 8px; border-bottom: 1px solid #999999; font-size: 11px; "
+          "font-weight: bold; color: #555555; text-align: {}; white-space: nowrap;")
+    td = ("padding: 3px 8px; border-bottom: 1px solid #e5e5e5; font-size: 12px; "
+          "white-space: nowrap; text-align: {};")
+    rows = "".join(
+        f"<tr><td style='{td.format('left')} font-family: monospace;'>{idx}</td>"
+        f"<td style='{td.format('right')}'>{reads:,}</td></tr>"
+        for idx, reads in index_pairs)
+    return (f"<div style='font-size: 11px; color: #666666; margin-bottom: 4px;'>"
+            f"{len(index_pairs)} index pairs, merged into one FASTQ set</div>"
+            f"<table cellpadding='0' cellspacing='0' style='border-collapse: collapse;'>"
+            f"<tr><th style='{th.format('left')}'>Index pair</th>"
+            f"<th style='{th.format('right')}'>Reads</th></tr>"
+            f"{rows}</table>")
+
 
 def barcode_lookup_variants(barcode):
     """Return every orientation a barcode may appear in inside Demultiplex_Stats.csv.
@@ -755,6 +816,8 @@ def generate_report(project, output_base_dir, fastp_plots_base_dir, fastp_base_d
     samples = {} # stem -> { config_id: { info... } }
     demux_stats_cache = {}  # config_id -> {(orig_project, index): num_reads}
     undetermined_reads_cache = {}  # config_id -> num_reads for the lane's Undetermined row
+    demux_sample_cache = {}  # config_id -> {(orig_project, SampleID): reads summed over index pairs}
+    demux_pairs_cache = {}  # config_id -> {(orig_project, SampleID): [(index, reads), ...]}
     fqtk_counts_cache = {}   # config_id -> {'by_sample': {...}, 'by_barcode': {...}}
     fqtk_sample_id_cache = {}  # config_id -> {barcode: fqtk sample_id}
     flexbar_counts_cache = {}  # config_id -> {barcode_name: {'r1': int|None, 'r2': int|None}}
@@ -777,31 +840,14 @@ def generate_report(project, output_base_dir, fastp_plots_base_dir, fastp_base_d
         if config_id not in demux_stats_cache:
             demux_csv = os.path.join(output_base_dir, config_id, "Reports", "Demultiplex_Stats.csv")
             demux_stats_cache[config_id] = {}
+            demux_sample_cache[config_id] = {}
+            demux_pairs_cache[config_id] = {}
             undetermined_reads_cache[config_id] = None
             if os.path.exists(demux_csv):
                 try:
-                    import csv as _csv
-                    with open(demux_csv, 'r') as _f:
-                        for _row in _csv.DictReader(_f):
-                            _proj = _row.get('Sample_Project', '').strip()
-                            _idx = _row.get('Index', '').strip().rstrip('-')
-                            _reads = _row.get('# Reads', '').strip()
-                            _sid = _row.get('SampleID', _row.get('Sample_ID', '')).strip()
-                            # The Undetermined row has an empty Index, so it isn't
-                            # stored in the (project, index) cache below; capture it
-                            # separately so an Undetermined pseudo-sample can resolve
-                            # its read count (gated: only injected when the lane is in
-                            # report_undetermined_configs).
-                            if _sid.lower() == 'undetermined' and _reads:
-                                try:
-                                    undetermined_reads_cache[config_id] = int(_reads)
-                                except ValueError:
-                                    pass
-                            if _proj and _idx and _reads:
-                                try:
-                                    demux_stats_cache[config_id][(_proj, _idx)] = int(_reads)
-                                except ValueError:
-                                    pass
+                    (demux_stats_cache[config_id], demux_sample_cache[config_id],
+                     demux_pairs_cache[config_id],
+                     undetermined_reads_cache[config_id]) = load_demux_counts(demux_csv)
                 except Exception as _e:
                     print(f"Warning: Could not load demux stats from {demux_csv}: {_e}")
 
@@ -899,7 +945,16 @@ def generate_report(project, output_base_dir, fastp_plots_base_dir, fastp_base_d
 
             _cache = demux_stats_cache.get(config_id, {})
             demux_reads = None
-            for _variant in barcode_lookup_variants(barcode):
+            index_pairs = None
+            if use_illumina_naming:
+                # The stem is the Sample_ID here. Look it up by sample, which sums
+                # every index pair: the map's barcode is only the first of a
+                # multi-index sample's pairs (ScaleBio has four).
+                demux_reads = demux_sample_cache.get(config_id, {}).get(
+                    (fastp_lookup_name, stem))
+                index_pairs = demux_pairs_cache.get(config_id, {}).get(
+                    (fastp_lookup_name, stem))
+            for _variant in ([] if demux_reads else barcode_lookup_variants(barcode)):
                 demux_reads = _cache.get((fastp_lookup_name, _variant))
                 if demux_reads:
                     break
@@ -1043,6 +1098,7 @@ def generate_report(project, output_base_dir, fastp_plots_base_dir, fastp_base_d
             
             info = {
                 'barcode': barcode,
+                'index_pairs': index_pairs,
                 'paired_reads': paired_reads,
                 'is_paired': is_paired,
                 'r1_size': r1_size,
@@ -1140,7 +1196,7 @@ def generate_report(project, output_base_dir, fastp_plots_base_dir, fastp_base_d
             pr_str = f"{pr:,}" if isinstance(pr, int) else pr
             html_content += f"""
 <tr>
-<td style="border: 1px solid #dddddd; padding: 8px;">{info['barcode']}</td>
+<td style="border: 1px solid #dddddd; padding: 8px;">{barcode_cell_html(info['barcode'], info.get('index_pairs'))}</td>
 <td style="border: 1px solid #dddddd; padding: 8px;">{pr_str}</td>
 <td style="border: 1px solid #dddddd; padding: 8px;">{type_str}</td>
 <td style="border: 1px solid #dddddd; padding: 8px;">{info['r1_size']}</td>
