@@ -7,6 +7,9 @@ fastp_threads: 4
 # flexbar from pixi (see pixi.toml). Override with an absolute path, or the
 # FLEXBAR_BIN env var, to use a local speedup build instead.
 flexbar_bin: "flexbar"
+# Absolute path to an inline-demux binary. When set, it replaces flexbar and the
+# separate R2 pairing pass for Flexbar-tagged lanes. Empty = use flexbar.
+inline_demux_bin: ""
 dragen_bin: "/opt/dragen/4.4.7/bin/dragen"
 # Number of leading bases (e.g. a UMI) before the inline barcode in R1. The
 # barcode FASTA is built as "<this many N's><barcode>" and matched at the read
