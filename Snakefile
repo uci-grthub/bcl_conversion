@@ -2647,7 +2647,7 @@ rule flexbar_pair_r2:
 
         curr_dir=$PWD
         cd {params.outdir}
-        printf '%s\\0' *.fastq.gz | xargs -0 -P {threads} -n 1 md5sum | sort -k2 > md5sum.txt
+        md5sum *.fastq.gz > md5sum.txt
         count=$(wc -l < md5sum.txt)
         echo "Generated md5sum.txt with $count entries for {wildcards.config_id}"
         if [ "$count" -eq 0 ]; then
@@ -2874,7 +2874,7 @@ rule fqtk_per_config:
 
         curr_dir=$PWD
         cd {params.outdir}
-        printf '%s\\0' *.fq.gz | xargs -0 -P {threads} -n 1 md5sum 2>/dev/null | sort -k2 > md5sum.txt || true
+        md5sum *.fq.gz > md5sum.txt 2>/dev/null || true
         du -h *.fq.gz > size.txt 2>/dev/null || true
         cd "$curr_dir"
         ) > {log} 2>&1
@@ -3949,8 +3949,6 @@ rule calculate_md5sums:
         "logs/{config_id}/calculate_md5sums_{config_id}_{project}.log"
     benchmark:
         "benchmarks/calculate_md5sums_{config_id}_{project}.bench"
-    # Matches the `xargs -P` in the shell.
-    threads: 8
     wildcard_constraints:
         # Relaxed to accept any lane-prefixed config with additional underscore-separated tokens
         config_id = "[^/]+",
@@ -3962,9 +3960,9 @@ rule calculate_md5sums:
         # make them all one canonical empty gzip so they share one md5.
         python3 src/normalize_empty_gz.py output/{wildcards.config_id}/{wildcards.project}
         cd output/{wildcards.config_id}/{wildcards.project}
-        # -n 1 is what makes -P real: without it xargs packs every filename onto one
-        # command line and runs a single md5sum. `sort -k2` fixes the output order.
-        find . -name '*.fastq.gz' \\( -type f -o -type l \\) -print0 | xargs -0 -P {threads} -n 1 md5sum | sort -k2 > md5sums.txt
+        # One file at a time on purpose: checksums are limited by disk throughput, not
+        # CPU, and parallel readers compete for it.
+        find . -name '*.fastq.gz' \\( -type f -o -type l \\) -print0 | xargs -0 md5sum | sort -k2 > md5sums.txt
         count=$(wc -l < md5sums.txt)
         echo "Generated md5sums.txt with $count entries for {wildcards.project}"
         if [ "$count" -eq 0 ]; then
