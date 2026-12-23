@@ -2424,20 +2424,13 @@ rule flexbar_per_config:
 
         echo "Starting Flexbar processing for {wildcards.config_id}"
 
+        # A bare name is looked up on PATH; a path is used as is.
         flexbar_cmd="{params.flexbar_bin}"
-        if [ -z "$flexbar_cmd" ]; then
-            flexbar_cmd="flexbar"
-            if ! command -v "$flexbar_cmd" >/dev/null 2>&1; then
-                echo "ERROR: flexbar not found in PATH and config.flexbar_bin is empty"
-                exit 1
-            fi
-        else
-            if [ ! -x "$flexbar_cmd" ]; then
-                echo "ERROR: configured flexbar_bin is not executable: $flexbar_cmd"
-                exit 1
-            fi
+        flexbar_cmd="${{flexbar_cmd:-flexbar}}"
+        if ! command -v "$flexbar_cmd" >/dev/null 2>&1; then
+            echo "ERROR: flexbar not found or not executable: $flexbar_cmd"
+            exit 1
         fi
-
 
         # If any assigned barcode falls below this many reads after the primary
         # run, retry with the opposite index orientation and keep whichever
@@ -2774,6 +2767,9 @@ rule fqtk_per_config:
         "logs/{config_id}/fqtk_{config_id}.log"
     benchmark:
         "benchmarks/fqtk_per_config_{config_id}.bench"
+    # fqtk defaults to 8 threads; declare them so Snakemake does not schedule
+    # other work onto the same cores.
+    threads: 8
     params:
         outdir  = "output/{config_id}/fqtk",
         lane    = lambda wildcards: wildcards.config_id.replace('lane', ''),
@@ -2835,6 +2831,7 @@ rule fqtk_per_config:
             --read-structures "151T" "$I1_READ_STRUCT" "151T" \
             --sample-metadata "$RESOLVED" \
             --output {params.outdir} \
+            --threads {threads} \
             --max-mismatches "$FQTK_MAX_MISMATCHES" \
             --min-mismatch-delta "$FQTK_MIN_MISMATCH_DELTA"
 
@@ -3926,6 +3923,9 @@ rule calculate_md5sums:
         "logs/{config_id}/calculate_md5sums_{config_id}_{project}.log"
     benchmark:
         "benchmarks/calculate_md5sums_{config_id}_{project}.bench"
+    # One project at a time; the limit and how to undo it are in profiles/default/config.yaml.
+    resources:
+        disk_io=1
     wildcard_constraints:
         # Relaxed to accept any lane-prefixed config with additional underscore-separated tokens
         config_id = "[^/]+",
@@ -3937,7 +3937,9 @@ rule calculate_md5sums:
         # make them all one canonical empty gzip so they share one md5.
         python3 src/normalize_empty_gz.py output/{wildcards.config_id}/{wildcards.project}
         cd output/{wildcards.config_id}/{wildcards.project}
-        find . -name '*.fastq.gz' \\( -type f -o -type l \\) -print0 | xargs -0 -P 8 md5sum | sort -k2 > md5sums.txt
+        # One file at a time on purpose: checksums are limited by disk throughput, not
+        # CPU, and parallel readers compete for it.
+        find . -name '*.fastq.gz' \\( -type f -o -type l \\) -print0 | xargs -0 md5sum | sort -k2 > md5sums.txt
         count=$(wc -l < md5sums.txt)
         echo "Generated md5sums.txt with $count entries for {wildcards.project}"
         if [ "$count" -eq 0 ]; then
