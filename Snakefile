@@ -2424,20 +2424,13 @@ rule flexbar_per_config:
 
         echo "Starting Flexbar processing for {wildcards.config_id}"
 
+        # A bare name is looked up on PATH; a path is used as is.
         flexbar_cmd="{params.flexbar_bin}"
-        if [ -z "$flexbar_cmd" ]; then
-            flexbar_cmd="flexbar"
-            if ! command -v "$flexbar_cmd" >/dev/null 2>&1; then
-                echo "ERROR: flexbar not found in PATH and config.flexbar_bin is empty"
-                exit 1
-            fi
-        else
-            if [ ! -x "$flexbar_cmd" ]; then
-                echo "ERROR: configured flexbar_bin is not executable: $flexbar_cmd"
-                exit 1
-            fi
+        flexbar_cmd="${{flexbar_cmd:-flexbar}}"
+        if ! command -v "$flexbar_cmd" >/dev/null 2>&1; then
+            echo "ERROR: flexbar not found or not executable: $flexbar_cmd"
+            exit 1
         fi
-
 
         # If any assigned barcode falls below this many reads after the primary
         # run, retry with the opposite index orientation and keep whichever
