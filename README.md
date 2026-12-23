@@ -533,6 +533,8 @@ For OAuth2 (Gmail):
 - `flexbar_retry_min_reads` triggers a reverse-complement retry pass if no sample
   exceeds the threshold after the forward pass
 - Processes undetermined reads
+- `inline_demux_bin` (default empty) points at an `inline-demux` binary that demultiplexes
+  R1 and R2 in one pass instead of running flexbar and then recovering R2
 
 **Excluding orders:**
 - Set `exclude_order_ids: ["0626I-08"]` to skip processing, reports, and emails for

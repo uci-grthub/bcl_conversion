@@ -100,6 +100,8 @@ DATA_DIR = config.get("data_dir", "/staging/nextcloud/NovaseqX/20260115_LH00626_
 COPY_COMPLETE = os.path.join(DATA_DIR, "CopyComplete.txt")
 TILES = config.get("tiles", "1_1101")
 FLEXBAR_BIN = config.get("flexbar_bin", "")
+# Optional single-pass replacement for flexbar + pair_r2_stream.py; empty = flexbar.
+INLINE_DEMUX_BIN = config.get("inline_demux_bin", "") or ""
 DRAGEN_BIN = config.get("dragen_bin", "/opt/dragen/4.4.7/bin/dragen")
 # Host-wide lock around every DRAGEN invocation. serial_operation=1 only
 # serializes within one snakemake process; two run dirs (e.g. xR118 and xR119,
@@ -2415,12 +2417,32 @@ rule flexbar_per_config:
         adapter_abs = lambda wildcards, input: os.path.abspath(input.adapter),
         r1_abs = lambda wildcards, input: os.path.abspath(f".output/{wildcards.config_id}/Undetermined_S0_L00{wildcards.config_id.split('_')[0].replace('lane', '')}_R1_001.fastq.gz"),
         flexbar_bin = FLEXBAR_BIN,
+        inline_demux_bin = INLINE_DEMUX_BIN,
         retry_min_reads = config.get("flexbar_retry_min_reads", 1000000),
         barcode_leader = config.get("flexbar_barcode_leader_n", 0)
     shell:
         """
         (
         mkdir -p {params.outdir}
+        # Tells flexbar_pair_r2 that the R2 files are already written.
+        rm -f {params.outdir}/.r2_paired
+
+        if [ -n "{params.inline_demux_bin}" ]; then
+            # Demultiplexes both mates in one pass, trying both index orientations
+            # and keeping one by the same rule as the flexbar branch below. Writes
+            # the same file names and a flexbarOut.log the report scripts can parse.
+            "{params.inline_demux_bin}" \
+                --r1 "{params.r1}" --r2 "{params.r2}" \
+                --barcodes {input.raw_barcodes} \
+                --barcodes-fasta {params.barcodes_abs} \
+                --adapter {input.adapter} \
+                --prefix {params.outdir}/flexbarOut \
+                --leader {params.barcode_leader} \
+                --min-reads {params.retry_min_reads} \
+                --threads {threads}
+            touch {params.outdir}/.r2_paired
+            exit 0
+        fi
 
         echo "Starting Flexbar processing for {wildcards.config_id}"
 
@@ -2614,10 +2636,14 @@ rule flexbar_pair_r2:
         # pair_r2_stream.py exploits flexbar's order-preserving output to merge-walk
         # R2 against the per-barcode R1 streams in one pass with O(1) memory, and
         # produces byte-identical output.
-        python3 src/flexbar/pair_r2_stream.py \
-            --r2 "{params.r2}" \
-            --outdir "{params.outdir}" \
-            --threads {threads}
+        if [ -e "{params.outdir}/.r2_paired" ]; then
+            echo "R2 mates already written by inline-demux"
+        else
+            python3 src/flexbar/pair_r2_stream.py \
+                --r2 "{params.r2}" \
+                --outdir "{params.outdir}" \
+                --threads {threads}
+        fi
 
         curr_dir=$PWD
         cd {params.outdir}
