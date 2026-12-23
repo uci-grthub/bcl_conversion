@@ -10,11 +10,16 @@
 # project_link, flexbar_project_link.
 # order_email=1 sends order emails one at a time, so their priorities (reverse
 # sample-sheet order) decide who goes first; see ORDER_PRIORITY in the Snakefile.
+# disk_io=1 checksums one project at a time (calculate_md5sums), because md5sum is
+# limited by disk throughput, not CPU. To revert: delete the `disk_io` line below
+# (no limit, as before December 2026), or raise it to allow that many projects at
+# once. The rule can keep its `disk_io=1`; it has no effect without a limit here.
 resources:
   - serial_operation=1
   - nextcloud_api=3
   - precision_ssh=3
   - order_email=1
+  - disk_io=1
 
 # JBOD/NFS can take a while to make outputs visible after a job exits.
 latency-wait: 120

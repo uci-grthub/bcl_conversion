@@ -3949,6 +3949,9 @@ rule calculate_md5sums:
         "logs/{config_id}/calculate_md5sums_{config_id}_{project}.log"
     benchmark:
         "benchmarks/calculate_md5sums_{config_id}_{project}.bench"
+    # One project at a time; the limit and how to undo it are in profiles/default/config.yaml.
+    resources:
+        disk_io=1
     wildcard_constraints:
         # Relaxed to accept any lane-prefixed config with additional underscore-separated tokens
         config_id = "[^/]+",
